@@ -12,7 +12,11 @@ namespace toio.tutorial
         [Header("=== カオス力学系の選択 ===")]
         public ChaosType chaosType = ChaosType.Thomas;
         public float couplingK = 0.6f;       // 同期結合係数 K
-        public float userSpeedScale = 1.0f;  // 全体の速度倍率
+
+        [Header("=== 時間の進行速度 (倍速設定) ===")]
+        [Range(0.2f, 10.0f)]
+        public float timeScale = 1.0f;       // シミュレーション全体の時間進行倍率 (Time.timeScale)
+        public float userSpeedScale = 1.0f;  // カオス軌道自体の移動速度倍率
 
         [Header("=== Kanayama追従ゲイン (統一座標系) ===")]
         public float gainKx = 1.2f;
@@ -35,6 +39,7 @@ namespace toio.tutorial
         private List<Vector3> idealPoints2 = new List<Vector3>();
         private List<Vector3> robotPoints1 = new List<Vector3>();
         private List<Vector3> robotPoints2 = new List<Vector3>();
+        private const int MaxTrailPoints = 5000;
 
         private Material idealMat1, idealMat2;
         private Material robotMat1, robotMat2;
@@ -80,6 +85,7 @@ namespace toio.tutorial
 
         async void Start()
         {
+            Time.timeScale = 1.0f;
             idealMat1 = MakeMaterial(new Color(0.1f, 1.0f, 0.2f, 0.9f)); // 緑: ロボット1 目標軌道
             idealMat2 = MakeMaterial(new Color(1.0f, 0.9f, 0.0f, 0.9f)); // 黄: ロボット2 目標軌道
             robotMat1 = MakeMaterial(new Color(0.0f, 0.8f, 1.0f, 0.9f)); // 水色: ロボット1 実軌跡
@@ -210,6 +216,15 @@ namespace toio.tutorial
 
         void Update()
         {
+            // 接続完了後は、設定された倍速 (timeScale) を Unity の Time.timeScale に反映
+            if (isInitialized)
+            {
+                Time.timeScale = Mathf.Clamp(timeScale, 0.2f, 10.0f);
+            }
+        }
+
+        void FixedUpdate()
+        {
             if (!isConnected || cubeManager.cubes.Count < 2) return;
 
             // 両方のキューブのセンサー座標が有効になるまで待機
@@ -221,7 +236,9 @@ namespace toio.tutorial
                 InitializeFromRobotPositions();
             }
 
-            float dt = Time.deltaTime;
+            // FixedUpdate 内で固定刻み幅 (0.02s) を用いることで、Time.timeScale を何倍に上げても
+            // カオス積分・通信遅延・モーター物理・Kanayama制御周期のバランスが一切崩れず正確に倍速進行する
+            float dt = Time.fixedDeltaTime;
             if (dt <= 0f) return;
             simTime += dt;
 
@@ -288,13 +305,13 @@ namespace toio.tutorial
                 // 3D空間への軌跡描画記録
                 if (i == 0)
                 {
-                    idealPoints1.Add(ToWorld(X_ref, Y_ref, 0.015f));
-                    robotPoints1.Add(ToWorld(X_rob, Y_rob, 0.012f));
+                    AddTrailPoint(idealPoints1, ToWorld(X_ref, Y_ref, 0.015f));
+                    AddTrailPoint(robotPoints1, ToWorld(X_rob, Y_rob, 0.012f));
                 }
                 else
                 {
-                    idealPoints2.Add(ToWorld(X_ref, Y_ref, 0.015f));
-                    robotPoints2.Add(ToWorld(X_rob, Y_rob, 0.012f));
+                    AddTrailPoint(idealPoints2, ToWorld(X_ref, Y_ref, 0.015f));
+                    AddTrailPoint(robotPoints2, ToWorld(X_rob, Y_rob, 0.012f));
                 }
 
                 // --- 純粋な Kanayama 軌道追従制御則 (中間発表 Mode C と完全同一の数式) ---
@@ -324,14 +341,29 @@ namespace toio.tutorial
             }
         }
 
+        private void AddTrailPoint(List<Vector3> list, Vector3 pt)
+        {
+            if (list.Count > 0 && (list[list.Count - 1] - pt).sqrMagnitude < 0.000001f) return;
+            list.Add(pt);
+            if (list.Count > MaxTrailPoints)
+            {
+                list.RemoveAt(0);
+            }
+        }
+
         private Vector3 ToWorld(float ux, float uy, float height)
         {
             return new Vector3(ux * UnifiedMatScale / DotPerM, height, uy * UnifiedMatScale / DotPerM);
         }
 
+        void OnDestroy()
+        {
+            Time.timeScale = 1.0f;
+        }
+
         void OnGUI()
         {
-            GUI.Box(new Rect(10, 10, 350, 165), "<b>軌跡の凡例 (Legend)</b>");
+            GUI.Box(new Rect(10, 10, 360, 230), "<b>軌跡の凡例 & 時間速度設定</b>");
 
             GUIStyle style1 = new GUIStyle(GUI.skin.label) { normal = { textColor = Color.green }, fontSize = 14, fontStyle = FontStyle.Bold };
             GUIStyle style2 = new GUIStyle(GUI.skin.label) { normal = { textColor = Color.yellow }, fontSize = 14, fontStyle = FontStyle.Bold };
@@ -339,16 +371,29 @@ namespace toio.tutorial
             GUIStyle style4 = new GUIStyle(GUI.skin.label) { normal = { textColor = new Color(1f, 0.3f, 0.9f) }, fontSize = 14, fontStyle = FontStyle.Bold };
             GUIStyle infoStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, normal = { textColor = Color.white } };
 
-            GUI.Label(new Rect(20, 35, 330, 22), "―― 緑線 (Green)   : ロボット1 目標カオス軌道", style1);
-            GUI.Label(new Rect(20, 57, 330, 22), "―― 黄線 (Yellow)  : ロボット2 目標カオス軌道", style2);
-            GUI.Label(new Rect(20, 79, 330, 22), "―― 水色 (Cyan)    : ロボット1 実際の走行軌跡", style3);
-            GUI.Label(new Rect(20, 101, 330, 22), "―― 赤紫 (Magenta) : ロボット2 実際の走行軌跡", style4);
+            GUI.Label(new Rect(20, 35, 340, 22), "―― 緑線 (Green)   : ロボット1 目標カオス軌道", style1);
+            GUI.Label(new Rect(20, 57, 340, 22), "―― 黄線 (Yellow)  : ロボット2 目標カオス軌道", style2);
+            GUI.Label(new Rect(20, 79, 340, 22), "―― 水色 (Cyan)    : ロボット1 実際の走行軌跡", style3);
+            GUI.Label(new Rect(20, 101, 340, 22), "―― 赤紫 (Magenta) : ロボット2 実際の走行軌跡", style4);
 
             float syncErr = Mathf.Sqrt((x[0] - x[1]) * (x[0] - x[1]) + (y[0] - y[1]) * (y[0] - y[1]));
             string status = isInitialized
                 ? $"カオス: {chaosType} (K={couplingK:F1}) | 同期誤差: {syncErr:F3}"
                 : "ロボット接続・初期位置取得中...";
-            GUI.Label(new Rect(20, 130, 330, 22), status, infoStyle);
+            GUI.Label(new Rect(20, 128, 340, 22), status, infoStyle);
+
+            // 時間の進行速度 (TimeScale) の画面上コントロール
+            GUI.Label(new Rect(20, 155, 160, 22), $"時間の速さ: {timeScale:F1}x 倍速", infoStyle);
+            timeScale = GUI.HorizontalSlider(new Rect(175, 160, 175, 20), timeScale, 0.5f, 10.0f);
+
+            float[] presets = { 1f, 2f, 3f, 5f, 10f };
+            for (int i = 0; i < presets.Length; i++)
+            {
+                if (GUI.Button(new Rect(20 + i * 66, 185, 60, 26), $"{presets[i]}x"))
+                {
+                    timeScale = presets[i];
+                }
+            }
         }
 
         void OnRenderObject()
