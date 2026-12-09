@@ -1,0 +1,2 @@
+﻿cond1_mean,cond1_sd,cond2_mean,cond2_sd,n,welch_t,welch_df,welch_p_two_sided,paper_p_holm
+9.5,2.53,10.51,2.69,40,-1.729784,77.7085,0.087639,0.0181

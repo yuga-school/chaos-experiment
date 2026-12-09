@@ -1,0 +1,327 @@
+%% kosenthesis.sty
+%% 大阪公立大学工業高等専門学校 知能情報コース 卒業論文用スタイルファイル
+%%
+%% 想定クラス（どちらでも可）
+%%   upLaTeX : \documentclass[uplatex,a4paper,10.5pt,oneside,openany]{jsbook}
+%%   LuaLaTeX: \documentclass[a4paper,10.5pt,oneside,openany]{ltjsbook}
+%%
+%% 論文構成
+%%   表紙(\maketitle) → 概要(abstract環境) → 目次(\tableofcontents)
+%%   → 本文(\mainmatter 以降の \chapter/\section/\subsection)
+%%   → 謝辞(acknowledgments環境) → 参考文献 → 付録(\appendix)
+%%
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{kosenthesis}[2026/09/29 v0.1 OMU-KOSEN graduation thesis style]
+
+%% ---------------------------------------------------------------
+%% 依存パッケージ
+%% ---------------------------------------------------------------
+\RequirePackage{iftex}
+\ifLuaTeX
+  \RequirePackage{graphicx}
+\else
+  \RequirePackage[dvipdfmx]{graphicx}
+\fi
+\RequirePackage[a4paper,top=25mm,bottom=25mm,left=25mm,right=25mm,
+                headheight=15pt,headsep=8mm,footskip=12mm]{geometry}
+\RequirePackage{fancyhdr}
+\RequirePackage{caption}
+\RequirePackage{amsmath,amssymb}
+%% 欧文・数式：Times 系（和文論文で一般的な組み合わせ．和文は明朝/ゴシックのまま）
+\ifLuaTeX
+  %% 和文フォント：原ノ味明朝/ゴシック，deluxe で太字ゴシックを使い分け
+  \RequirePackage[haranoaji,deluxe]{luatexja-preset}
+\else
+  %% upLaTeX：otf パッケージの deluxe で明朝・ゴシックの太字を使えるようにする
+  %% （これがないと見出し・表紙の太字ゴシックが細字になる）
+  \RequirePackage[uplatex,deluxe]{otf}
+\fi
+\RequirePackage{newtxtext,newtxmath}   % LuaLaTeX では fontspec 経由で Times 系 OTF を使う
+\RequirePackage{booktabs}
+\RequirePackage{url}
+
+%% ---------------------------------------------------------------
+%% 表紙に載せる項目
+%% ---------------------------------------------------------------
+\newcommand*{\@nendo}{}
+\newcommand*{\@school}{大阪公立大学工業高等専門学校}
+\newcommand*{\@course}{知能情報コース}
+\newcommand*{\@etitle}{}
+\newcommand*{\@studentid}{}
+\newcommand*{\@supervisor}{}
+\newcommand*{\@submitdate}{}
+\newcommand*{\@keywords}{}
+
+\newcommand*{\nendo}[1]{\gdef\@nendo{#1}}           % 年度（例: 2026）
+\newcommand*{\school}[1]{\gdef\@school{#1}}         % 学校名
+\newcommand*{\course}[1]{\gdef\@course{#1}}         % コース名
+\newcommand*{\etitle}[1]{\gdef\@etitle{#1}}         % 英文タイトル（任意）
+\newcommand*{\studentid}[1]{\gdef\@studentid{#1}}   % 学籍番号
+\newcommand*{\supervisor}[1]{\gdef\@supervisor{#1}} % 指導教員（任意）
+\newcommand*{\submitdate}[1]{\gdef\@submitdate{#1}} % 提出年月（任意）
+\newcommand*{\keywords}[1]{\gdef\@keywords{#1}}     % 概要末尾のキーワード（任意）
+% \title{...}, \author{...} は LaTeX 標準のものをそのまま使う
+
+%% 押印欄：\stampbox{主査}\stampbox{副査}... と書いた数だけ横に並ぶ（省略すれば表ごと出ない）
+\newcommand*{\@stampboxes}{}
+\newcommand*{\stampbox}[1]{\g@addto@macro\@stampboxes{\kt@stampcell{#1}}}
+\newlength{\stampboxsize}      \setlength{\stampboxsize}{40mm}   % 押印用の四角の一辺
+\newlength{\stampboxlabelheight}\setlength{\stampboxlabelheight}{7mm} % 役職名の行の高さ
+\newcommand*{\stampboxrule}{0.4pt}                                % 罫線の太さ
+\newcommand*{\stampboxlabelfont}{\gtfamily}                 % 役職名のフォント
+% 1 セル：上に役職名，下に空の四角．右罫線は隣と共有し，左端と外枠は \kt@stamptable が引く
+\newcommand*{\kt@stampcell}[1]{%
+  \vrule\@width\stampboxrule
+  \vbox{\hsize\stampboxsize
+    \hrule\@height\stampboxrule
+    \vbox to\stampboxlabelheight{\vss\hbox to\hsize{\hss\stampboxlabelfont #1\hss}\vss}%
+    \hrule\@height\stampboxrule
+    \vbox to\stampboxsize{}%
+    \hrule\@height\stampboxrule}}
+\newcommand*{\kt@stamptable}{%
+  \ifx\@stampboxes\@empty\else
+    \leavevmode\hbox{\@stampboxes\vrule\@width\stampboxrule}%
+  \fi}
+
+%% 見出し用フォント：和文はゴシック，数字・欧文は太字ローマン（Times Bold）
+%% （和文論文の一般的な流儀．jsbook 既定の \gtfamily\sffamily から変更）
+\renewcommand{\headfont}{\gtfamily\bfseries}
+
+%% ---------------------------------------------------------------
+%% 章見出し：jsbook 既定（前 2\Cvs，後 3\Cvs）を詰める
+%% ---------------------------------------------------------------
+\newlength{\kt@chapbeforeskip}   \setlength{\kt@chapbeforeskip}{1\Cvs}
+\newlength{\kt@chapafterskip}    \setlength{\kt@chapafterskip}{1.5\Cvs}
+%% 章見出しは「第1章　章題」を 1 行で．章題が折り返すときは章題の頭に揃える（ぶら下げ）
+\newcommand*{\kt@chapfont}{\Huge\headfont}        % 章見出しのフォント
+\newcommand*{\kt@chaplabelsep}{\hskip 1em}        % 「第1章」と章題の間隔
+\def\@makechapterhead#1{%
+  \vspace*{\kt@chapbeforeskip}%
+  {\parindent\z@ \raggedright \normalfont \kt@chapfont
+    \ifnum \c@secnumdepth >\m@ne
+      \if@mainmatter
+        \setbox\z@\hbox{\@chapapp\thechapter\@chappos\kt@chaplabelsep}%
+        \hangindent\wd\z@ \hangafter\@ne
+        \noindent\box\z@
+      \fi
+    \fi
+    \interlinepenalty\@M
+    #1\par\nobreak
+    \vskip \kt@chapafterskip}}
+\def\@makeschapterhead#1{%
+  \vspace*{\kt@chapbeforeskip}%
+  {\parindent\z@ \raggedright \normalfont \kt@chapfont
+    \interlinepenalty\@M
+    #1\par\nobreak
+    \vskip \kt@chapafterskip}}
+
+%% ---------------------------------------------------------------
+%% 表紙
+%% ---------------------------------------------------------------
+%% 表紙のレイアウトは上から順に固定の高さの領域で組む．
+%%   ・タイトル欄（年度〜英文タイトル）は \covertitlearea の高さに固定．タイトルは下端
+%%     （押印欄から \covertitlegap 上）の位置が固定で，行が増えると上へ伸びる．
+%%     押印欄から下の位置は変わらない．
+%%   ・押印欄は，\stampbox を書かない場合も同じ高さを空けておく．
+%%   ・学籍番号以下は押印欄の下から上詰めで組むので，指導教員・提出年月の有無で上の位置は動かない．
+%%   タイトルが長すぎてコース名との間が 10 mm を切ると「Overfull \vbox」の警告が出る．
+%%   そのときはタイトルを短くするか，\covertitlegap を小さくする．
+\newlength{\covertitlearea}  \setlength{\covertitlearea}{130mm}  % 本文領域の上端から押印欄の上端まで（タイトル 3 行＋英文タイトルまで収まる）
+\newlength{\coverstampgap}   \setlength{\coverstampgap}{12mm}    % 押印欄と学籍番号の間
+\newlength{\covertitlegap}   \setlength{\covertitlegap}{30mm}    % タイトル（英文タイトル）の最終行と押印欄の間
+\newcommand*{\kt@stampheight}{%
+  \dimexpr\stampboxlabelheight+\stampboxsize+3\dimexpr\stampboxrule\relax\relax}
+\renewcommand{\maketitle}{%
+  \pagenumbering{alph}% 表紙のページ番号を本文（1 から）と区別する（PDF のリンク先の重複を防ぐ）
+  \begin{titlepage}%
+    \parindent\z@ \centering
+    % ---- タイトル欄（高さ固定） ----
+    \vbox to\covertitlearea{%
+      \hsize\textwidth \centering
+      \null\vskip 10mm
+      {\Large \@nendo 年度\par}
+      \vskip 3mm
+      {\Large \@school\par}
+      \vskip 3mm
+      {\LARGE\headfont \@course\ 卒業論文\par}% ゴシック太字
+      \vskip 10mm plus 1fill% コース名との間は最低 10 mm．残りは伸びてタイトルを下へ寄せる
+      {\huge\headfont \@title\par}% ゴシック太字（下端の位置は固定，行が増えると上へ伸びる）
+      \ifx\@etitle\@empty\else
+        \vskip 5mm
+        {\large \@etitle\par}
+      \fi
+      \vskip\covertitlegap}%
+    % ---- 押印欄（位置固定．書かない場合も同じ高さを空ける） ----
+    \ifx\@stampboxes\@empty
+      \vbox to\kt@stampheight{}%
+    \else
+      \kt@stamptable\par
+    \fi
+    \vskip\coverstampgap
+    % ---- 学籍番号以下（押印欄の下から上詰め） ----
+    {\Large 学籍番号　\@studentid\par}
+    \vskip 2mm
+    {\LARGE \@author\par}
+    \ifx\@supervisor\@empty\else
+      \vskip 3mm% 氏名との間（詰める）
+      {\large （指導教員：\@supervisor）\par}
+    \fi
+    \ifx\@submitdate\@empty\else
+      \vskip 10mm% 指導教員（または氏名）との間（広げる）
+      {\large \@submitdate\par}
+    \fi
+    \vfill
+  \end{titlepage}%
+}
+
+%% ---------------------------------------------------------------
+%% 概要（目次には載せない）
+%% ---------------------------------------------------------------
+\let\abstract\relax
+\let\endabstract\relax
+\newenvironment{abstract}{%
+  \clearpage
+  \thispagestyle{empty}%
+  \markboth{概要}{概要}%
+  \begin{center}{\LARGE\headfont 概要}\end{center}%
+  \vskip 8mm
+}{%
+  \ifx\@keywords\@empty\else
+    \vskip 8mm
+    \noindent{\headfont キーワード：}\@keywords\par
+  \fi
+  \clearpage
+}
+
+%% ---------------------------------------------------------------
+%% 目次：項（subsection）まで載せる
+%% ---------------------------------------------------------------
+\setcounter{tocdepth}{2}
+\setcounter{secnumdepth}{2}
+
+%% 目次の節・項のインデント：「1.1」の頭を「第1章」の「1」に揃える
+%%   jsbook 既定は 1zw（「第」の幅）だが，和欧文間の空きの分だけ「1」は右に出るので，
+%%   実際に組んだ「第1章」と「1章」の幅の差（＝「第」＋空き）をインデントにする
+\providecommand*{\zw}{zw}% jsbook（(u)pLaTeX）では \zw が無いので単位 zw に展開させる
+\newlength{\kt@tocsecindent}
+\AtBeginDocument{%
+  \settowidth{\kt@tocsecindent}{\headfont\prechaptername1\postchaptername}%
+  \settowidth{\@tempdima}{\headfont1\postchaptername}%
+  \addtolength{\kt@tocsecindent}{-\@tempdima}%
+}
+\renewcommand*{\l@section}{\@dottedtocline{1}{\kt@tocsecindent}{3.683\zw}}
+\renewcommand*{\l@subsection}{%
+  \@tempdima\kt@tocsecindent \advance\@tempdima 3.683\zw
+  \@dottedtocline{2}{\@tempdima}{3.5\zw}}
+\renewcommand*{\l@subsubsection}{%
+  \@tempdima\kt@tocsecindent \advance\@tempdima 7.183\zw
+  \@dottedtocline{3}{\@tempdima}{4.5\zw}}
+
+%% ---------------------------------------------------------------
+%% 柱とノンブル
+%%   前付（概要・目次）：ノンブルなし
+%%   本文以降　　　　　：ノンブルは下中央のみ（ヘッダには出さない）
+%%     ・通常ページ　　：ヘッダ左「第1章 章題」，右「1.1 節題」，罫線あり
+%%     ・章の先頭ページ：ノンブルのみ
+%% ---------------------------------------------------------------
+\fancypagestyle{plain}{%
+  \fancyhf{}%
+  \fancyfoot[C]{\thepage}%
+  \renewcommand{\headrulewidth}{0pt}%
+}
+\fancypagestyle{thesis}{%
+  \fancyhf{}%
+  \fancyhead[L]{\small\leftmark}%
+  \fancyhead[R]{\small\rightmark}%
+  \fancyfoot[C]{\thepage}%
+  \renewcommand{\headrulewidth}{0.4pt}%
+}
+%% jsbook 既定の headings（右上にノンブル）は使わない：thesis に差し替え
+\let\ps@headings\ps@thesis
+\renewcommand{\chaptermark}[1]{%
+  \markboth{\ifnum\c@secnumdepth>\m@ne
+              \if@mainmatter\@chapapp\thechapter\@chappos\ \fi
+            \fi #1}{}}
+\renewcommand{\sectionmark}[1]{%
+  \markright{\ifnum\c@secnumdepth>\z@ \thesection\ \fi #1}}
+
+%% jsbook/ltjsbook の \chapter は \thispagestyle{plain} ではなく \plainifnotempty を呼び，
+%% ヘッダ付きスタイル中では plainhead（右上に太字ノンブル）を使ってしまう．
+%% plainhead/plainfoot を上の plain（下中央）に差し替え，\plainifnotempty も
+%% 「全体が empty なら empty，そうでなければ plain」に単純化する
+\let\ps@plainhead\ps@plain
+\let\ps@plainfoot\ps@plain
+\renewcommand{\plainifnotempty}{%
+  \ifx\@oddhead\@empty
+    \ifx\@oddfoot\@empty \else \thispagestyle{plain}\fi
+  \else
+    \thispagestyle{plain}%
+  \fi}
+
+%% 前付（概要・目次）はノンブルなし，本文からは thesis スタイル
+\g@addto@macro\frontmatter{\pagestyle{empty}}
+\g@addto@macro\mainmatter{\pagestyle{thesis}}
+\AtBeginDocument{\pagestyle{empty}}
+
+%% ---------------------------------------------------------------
+%% 図表キャプション：「図 1.1　説明」（コロンなし）
+%% ---------------------------------------------------------------
+\captionsetup{labelsep=quad,font=small}
+
+%% ---------------------------------------------------------------
+%% プログラムリスト：「リスト 3.1　説明」（キャプションは上，行番号・上下罫線付き）
+%%   \begin{lstlisting}[caption={説明},label={lst:xxx},language=Python] ... \end{lstlisting}
+%%   \lstinputlisting[caption={説明},label={lst:xxx}]{src/foo.py}
+%% ---------------------------------------------------------------
+\RequirePackage{listings}
+\ifLuaTeX\else
+  \IfFileExists{jvlisting.sty}{\RequirePackage{jvlisting}}{}% upLaTeX で日本語コメントを通す
+\fi
+\lstset{
+  basicstyle=\ttfamily\small,
+  keywordstyle=\bfseries,            % 白黒印刷でも読めるよう色は使わない
+  commentstyle={},
+  stringstyle={},
+  numbers=left, numberstyle=\scriptsize, numbersep=8pt, stepnumber=1,
+  frame=tb, framerule=0.4pt, framesep=4pt,
+  xleftmargin=2\zw, xrightmargin=0pt,   % 行番号の分だけ右へ
+  captionpos=t, abovecaptionskip=4pt, belowcaptionskip=4pt,
+  columns=fullflexible, keepspaces=true, showstringspaces=false,  % 和文をつめて組み，字下げの空白は保つ
+  tabsize=4, breaklines=true, breakatwhitespace=false,
+}
+\renewcommand{\lstlistingname}{リスト}
+\renewcommand{\lstlistlistingname}{リスト目次}
+
+%% ---------------------------------------------------------------
+%% 謝辞（番号なし章，目次には載せる）
+%% ---------------------------------------------------------------
+\newenvironment{acknowledgments}{%
+  \chapter*{謝辞}%
+  \addcontentsline{toc}{chapter}{謝辞}%
+  \markboth{謝辞}{}%
+}{}
+
+%% ---------------------------------------------------------------
+%% 付録の目次表示：「第A章」ではなく「付録A」にする
+%%   最近の ltjsbook は目次行を組むときに \@chapapp\thechapter\@chappos を
+%%   評価するので，目次ファイルの中で \appendix 以降だけ \@chapapp を切り替える
+%%   （\@starttoc はグループ内で目次を読むので \def で十分．jsbook でも無害）
+%% ---------------------------------------------------------------
+\newcommand*{\kt@tocappendix}{\def\@chapapp{\appendixname}\def\@chappos{}}
+\g@addto@macro\appendix{\addtocontents{toc}{\protect\kt@tocappendix}}
+
+%% ---------------------------------------------------------------
+%% 参考文献・付録は jsbook/ltjsbook の標準機能をそのまま使う
+%%   参考文献: thebibliography 環境（または (u)pbibtex）→ 目次に自動追加
+%%   付録    : \appendix 以降の \chapter が「付録A」になる
+%% ---------------------------------------------------------------
+
+%% ---------------------------------------------------------------
+%% hyperref（最後に読み込む）
+%% ---------------------------------------------------------------
+\RequirePackage[hidelinks,bookmarksnumbered]{hyperref}
+\ifLuaTeX\else
+  \RequirePackage{pxjahyper}
+\fi
+
+\endinput

@@ -622,7 +622,7 @@ def generate_main_eval_figure(by_cond, summary):
     ax_b2.axvline(8.0, color="#666666", ls=":", lw=1.2)
     ax_b2.set_ylim(-130, 130)
     ax_b2.set_xlim(0, 100)
-    ax_b2.set_xlabel("物理シミュレーション時間 $t_{\\mathrm{phys}}$ [s]（正規化時間 0〜40 s に対応）", fontsize=10)
+    ax_b2.set_xlabel("物理シミュレーション時間 $t_{\\mathrm{phys}}$ [s]（正規化時間 0〜40 $\\tau$ に対応）", fontsize=10)
     ax_b2.set_ylabel("モータ指令 $u_L, u_R$", fontsize=10)
     ax_b2.grid(True, alpha=0.25)
     ax_b2.legend(loc="lower right", ncol=4, fontsize=8.0, frameon=True)
@@ -630,8 +630,8 @@ def generate_main_eval_figure(by_cond, summary):
     # --- Panel (c): 3 Subplots comparing all 5 conditions (mu_I, tau_max, overlap_pct) ---
     gs_c = gridspec.GridSpecFromSubplotSpec(1, 3, subplot_spec=gs[1, :], wspace=0.26)
     panel_specs = [
-        ("mu_I_norm", "平均未訪問時間 $\\mu_I$ [s]（正規化時間）", "平均未訪問時間 $\\mu_I$"),
-        ("tau_max_norm", "最大未訪問時間 $\\tau_{\\max}$ [s]（正規化時間）", "最大未訪問時間 $\\tau_{\\max}$"),
+        ("mu_I_norm", "平均未訪問時間 $\\mu_I$ [$\\tau$]（正規化時間）", "平均未訪問時間 $\\mu_I$"),
+        ("tau_max_norm", "最大未訪問時間 $\\tau_{\\max}$ [$\\tau$]（正規化時間）", "最大未訪問時間 $\\tau_{\\max}$"),
         ("overlap_pct", "ロボット重複率 $O_{\\mathrm{lap}}$ [%]", "重複率 $O_{\\mathrm{lap}}$"),
     ]
     short_labels = [COND_SHORT_JP[c] for c in COND_ORDER]
@@ -725,7 +725,7 @@ def generate_heatmap_figure(summary):
                 val_p = val_n * 2.5
                 txt_col = "white" if val_n > vmax_cap * 0.58 else "#111111"
                 ax.text(
-                    c, r, f"{val_n:.2f}s\n({val_p:.1f}s)",
+                    c, r, f"{val_n:.2f}$\\tau$\n({val_p:.1f}s)",
                     ha="center", va="center", fontsize=8.0, fontweight="bold", color=txt_col
                 )
 
@@ -739,16 +739,16 @@ def generate_heatmap_figure(summary):
         mu_n = summary["conditions"][cond]["mu_I_norm"]["mean"]
         var_c = summary["conditions"][cond]["var_cell_norm"]["mean"]
         ax.set_title(
-            f"{COND_LABELS_JP[cond]}\n$\\mu_I={mu_n:.2f}$ s，$\\sigma_{{\\mathrm{{cell}}}}^2={var_c:.2f}$",
+            f"{COND_LABELS_JP[cond]}\n$\\mu_I={mu_n:.2f}\\tau$，$\\sigma_{{\\mathrm{{cell}}}}^2={var_c:.2f}\\tau^2$",
             fontsize=9.3, fontweight="bold", pad=8
         )
 
     cbar_ax = fig.add_axes([0.935, 0.14, 0.014, 0.63])
     cbar = fig.colorbar(im_ref, cax=cbar_ax)
-    cbar.set_label("正規化平均未訪問時間 [s]（全条件共通スケール 0〜12 s）", fontsize=9.2)
+    cbar.set_label("正規化平均未訪問時間 [$\\tau$]（全条件共通スケール 0〜12 $\\tau$）", fontsize=9.2)
 
     fig.suptitle(
-        "条件別 4×4 マス平均未訪問時間ヒートマップ（40試行平均，上段：正規化時間 [s]，下段括弧：物理時間 [s]）",
+        "条件別 4×4 マス平均未訪問時間ヒートマップ（40試行平均，上段：正規化時間 [$\\tau$]，下段括弧：物理時間 [s]）",
         fontsize=12.5, fontweight="bold", y=0.96
     )
 

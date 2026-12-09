@@ -1,0 +1,1070 @@
+% !TEX program = latexmk
+% !TEX encoding = UTF-8
+\ifdefined\directlua
+  \def\kosendoc{\documentclass[a4paper,10.5ptj,oneside,openany]{ltjsbook}}
+\else
+  \def\kosendoc{\documentclass[uplatex,dvipdfmx,a4paper,10.5ptj,nomag*,oneside,openany]{jsbook}}
+\fi
+\kosendoc
+
+\usepackage{kosenthesis}
+\ifdefined\directlua\else
+  \DeclareFontShape{JY2}{hgt}{b}{n}{<->ssub*hgt/bx/n}{}
+  \DeclareFontShape{JY2}{hmc}{b}{n}{<->ssub*hmc/bx/n}{}
+  \DeclareFontShape{JT2}{hgt}{b}{n}{<->ssub*hgt/m/n}{}
+  \DeclareFontShape{JT2}{hmc}{b}{n}{<->ssub*hmc/m/n}{}
+\fi
+\ifdefined\directlua
+  \newcommand{\figimg}[3]{\includegraphics[width=#1]{#2}}
+\else
+  \newcommand{\figimg}[3]{\includegraphics[width=#1,#3]{#2}}
+\fi
+\graphicspath{{./figs/}{./}{./thesis/figs/}}
+
+%% ---- 表紙の情報 ----
+\nendo{2026}
+\title{階層的回転拡大 Chua カオス同期による自律移動ロボット群の協調領域巡回制御}
+\etitle{Cooperative Area Patrolling Control for Autonomous Mobile Robot Swarms Using Hierarchical Rotated and Scaled Chua Chaotic Synchronization}
+\studentid{学籍番号} % 提出時に自身の学籍番号へ書き換える
+\author{東　悠雅}
+\supervisor{吉田　晃基}
+\submitdate{2027年2月} % 提出要領の提出年月（2026年12月／2027年2月）に合わせる
+\keywords{}
+%% 合否判定の押印欄（学校の提出要領に従い枠名・個数を調整）
+\stampbox{主任}
+\stampbox{主査}
+\stampbox{副査}
+
+\begin{document}
+
+%% ================= 表紙 =================
+\maketitle
+
+%% ================= 前付 =================
+\frontmatter
+
+%% ================= 和文概要 =================
+%% ※提出要領に従い最終提出時に概要ページを除く場合は，以下をコメントアウトする．
+\begin{abstract}
+複数の自律移動ロボットによる領域巡回では，未訪問時間の短さ（効率），ロボット間の重複の少なさ，および経路の予測されにくさの間にトレードオフが存在する．本研究は，このトレードオフの中でロボット間重複を抑えつつ非周期な巡回軌道を生成することを目的に，(1) 差動二輪ロボットに対する Kanayama 軌道追従制御の適用，および (2) 奇対称な Chua 回路を用いた階層的 $90^\circ$ 回転ステージ独立同期手法の理論構成と評価を行った．提案手法は，初期状態のみ乱数で選び，以後の軌道生成には乱数を使わずに非周期な協調軌道を生成する．まず Unity 物理シミュレータの単体実験により，Kanayama 制御がオープンループの逸脱を防ぎ，単一 R\"ossler 軌道へ安定追従できることを確認した．次に $4 \times 4$ マス・4台の理論軌道評価（40試行）では，効率面で周期巡回（未訪問平均 $1.03\tau$）や単一 Chua 異方拡大（$2.38\tau$）に及ばない一方，全領域を巡回する非周期方式の中では重複率を $9.5\%$ へ低減した（非同期 $41.8\%$）．また初期状態誤差 $\varepsilon = 0.01$ を用いた簡易評価（300試行）では，周期巡回が $40\tau$ 先でも約 $99\%$ の一致率を維持するのに対し，提案手法は $31\tau$ で当てずっぽう水準付近へ低下した（ただし非同期の $23\tau$ よりは予測されやすい）．さらに \texttt{toio SDK for Unity} による4台物理シミュレーションでは，衝突無効条件で Kanayama 制御により追従させた場合，同期結合により重複率を非同期の $42.12\%$ から $10.51\%$ へ低減した一方，機体間接触を有効にすると平均 $110.6$ 回の接触により追従誤差と重複率が悪化する課題が明らかになった．
+\end{abstract}
+
+\tableofcontents
+
+%% ================= 本文 =================
+\mainmatter
+
+%% ===================================================================
+%% 第1章：序論
+%% ===================================================================
+\chapter{序論}\label{chap:intro}
+
+\section{研究背景と関連研究}
+工場や倉庫の夜間警備，インフラ設備の定期点検，被災現場の見回りなどにおいて，複数の自律移動ロボットが連携して領域を巡回するシステムの需要が高まっている．無人巡回に求められる要件は，未訪問時間を抑える効率性，複数ロボットが同一地点へ重なる無駄を防ぐ協調性（重複の少なさ），および侵入者に移動経路を見抜かれにくい予測されにくさの三つであり，これらの間にはトレードオフが存在する．固定経路を辿る周期巡回は効率が極めて高い反面，通過タイミングを容易に学習されやすい．一方，乱数で進路を決めるランダムウォークは予測されにくいものの，協調機構がなければ複数台が同一場所へ重なりやすく効率の偏りが生じる．
+
+関連研究は五つの分野に整理できる．第一に，領域巡回問題では効率と予測困難性のトレードオフが議論されてきた．第二に，決定論的な微分方程式から軌道の生成に乱数を使わず非周期軌道を生成する「カオティック移動ロボット」が提案されている\cite{nakamura1997}．第三に，差動二輪車の非ホロノミック拘束を考慮した軌道追従制御として，金山（Kanayama）らの非線形誘導制御則\cite{ikeda2007}が広く用いられている．第四に，結合位相振動子を用いて複数ロボットを分散協調させる研究\cite{fujii2020}がある．第五に，Chua 回路などの非線形カオス回路では回路構成や状態結合による同期化手法が研究されている\cite{matsuo2003,kodaka1997}．
+
+本研究ではこれら五分野を結び付け，効率・重複・予測されにくさのトレードオフの中で重複を抑えつつ軌道の生成に乱数を使わない（初期値のみ乱数で選ぶ）非周期軌道を構成することを目指し，(i) Chua 回路の奇対称性を利用した逆位相同期，(ii) $90^\circ$ 回転と階層的拡大による $2^n \times 2^n$ 空間構成，(iii) 2進ビットによる極性割り当て，(iv) 階層間の干渉を避けるステージ独立同期，の四要素を組み合わせた手法を検討する．なお予測されにくさについては，第~\ref{chap:eval_theory}章において初期状態誤差を用いた簡易な予測一致率評価を行う．
+
+\section{本研究が解決すべき三つの課題}
+\sectionmark{本研究の三つの課題}
+複数台ロボットによるカオス同期巡回を検討する上で，次の三つの課題に対処する必要がある．
+\begin{enumerate}
+  \item 非ホロノミック拘束下でのカオス軌道追従：差動二輪ロボットは車軸方向へ横滑りできない非ホロノミック拘束\cite{nakamura1997,ikeda2007}に加え，モータ出力飽和と低速域不感帯を受けるため，開ループ入力では誤差が蓄積して軌道から逸脱する．
+  \item 単一カオス軌道の空間的な偏りの軽減：非対称な単一 R\"ossler 軌道は正方形領域の隅に死角を残し，単一 Chua 回路も $x$ 方向と $y$ 方向の振幅差が大きいため，等方的な拡大では上下に未訪問領域が生じやすいと考えられる．本研究では回転と階層的重ね合わせにより完全な死角の軽減を図るが，四隅の訪問頻度低下（マス間空間分散 $\sigma_{\mathrm{cell}}^2 = 3.71\tau^2$）は残るため，完全な解消ではなく軽減として位置づける．
+  \item 複数台同期時の重なりと階層間の干渉：通常の同相同期では全ロボットが1本の軌道へ重なり，逆に非同期では重複を防げない．また複数階層を区別せずにまとめて同期結合すると，時間スケールの異なる階層間で制御が干渉するおそれがある．
+\end{enumerate}
+
+\section{研究の目的と本論文の構成}
+本研究の目的は，効率・重複・予測されにくさのトレードオフの中で，軌道の生成に乱数を使わずにロボット間重複を抑える非周期巡回手法を検討することである．具体的には，単体の非ホロノミック移動ロボットによるカオス軌道追従を Unity 物理シミュレータで確認し，次に $2^n \times 2^n$ 正方グリッド向けの「階層的 $90^\circ$ 回転 Chua ステージ独立同期手法（以下，提案手法）」を理論構成する．その上で，$4 \times 4$ グリッド・4台の理論軌道について Python 数値シミュレーションにより，他方式との効率・重複比較，同期の寄与と極性割り当ての構造確認，ならびに初期状態誤差を用いた予測されにくさの簡易評価を行う．最後に \texttt{toio SDK for Unity} による4台非ホロノミック物理シミュレーション（40試行）で追従精度・重複抑制・機体間接触の影響を評価する．
+
+第~\ref{chap:kanayama}章で非ホロノミック制御と単体予備実験，第~\ref{chap:chaos_sync}章で Chua 回路・カオス同期・評価指標，第~\ref{chap:proposed}章で提案手法と極性構造の性質，第~\ref{chap:eval_theory}章で理論軌道の比較実験・統計検証および予測されにくさの簡易評価，第~\ref{chap:eval_unity}章で Unity 4台物理シミュレーション評価，第~\ref{chap:conclusion}章で結論・限界・今後の課題を述べる．
+
+%% ===================================================================
+%% 第2章：非ホロノミック移動ロボットと Kanayama 制御の基礎・予備実験
+%% ===================================================================
+\chapter{非ホロノミック移動ロボットと Kanayama 制御の基礎および予備実験}\label{chap:kanayama}
+\chaptermark{非ホロノミック追従制御}
+
+\section{差動二輪型移動ロボットの運動学モデルと物理制約}
+\sectionmark{差動二輪モデルと物理制約}
+本研究で対象とするロボットは，左右2輪を独立モータで駆動する小型差動二輪ロボット（ソニー・インタラクティブエンタテインメント製 \texttt{toio}，および同一仕様の Unity シミュレータモデル）である．機体構造と座標パラメータを図~\ref{fig:kanayama_geom}(a)に示す．
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.92\linewidth}{kanayama_geometry.png}{bb=0 0 1058.40 468.36}
+  \caption{差動二輪ロボットの運動学パラメータ（左）および Kanayama 制御におけるロボット座標系上の追従誤差と各ゲインの役割（右）}
+  \label{fig:kanayama_geom}
+\end{figure}
+
+\texttt{toio} 専用マット（一辺 $0.560\ \mathrm{m}$ に $411\ \mathrm{dots}$ の光学パターンを印刷）における主要物理定数は，解像度換算係数 $\mathrm{DOT\_PER\_M} = 411/0.56 \approx 733.93\ \mathrm{dots/m}$，指令速度換算定数 $c_u \approx 2.066\ \mathrm{(dots/s)/u}$，車輪間トレッド幅 $W_{\mathrm{tire}} = 0.0266 \times \mathrm{DOT\_PER\_M} \approx 19.52\ \mathrm{dots}$（実寸 $26.6\ \mathrm{mm}$），空間スケール係数 $S_{\mathrm{mat}} = 15.0\ \mathrm{dots/unit}$（$1\ \mathrm{unit} \approx 20.4\ \mathrm{mm}$）である．左右モータ指令 $u_L, u_R$ は $[-115, +115]$ の整数値に制限され，極低速域には静止摩擦による不感帯が存在する．
+
+左右車輪の周速度は $v_L = c_u u_L$，$v_R = c_u u_R\ [\mathrm{dots/s}]$ であるため，機体中心の並進速度 $v\ [\mathrm{unit/s}]$ と旋回角速度 $\omega\ [\mathrm{rad/s}]$ は式~\eqref{eq:wheel_v}・式~\eqref{eq:wheel_w}で表される．
+\begin{subequations}\label{eq:wheel_to_vw}
+\begin{align}
+  v &= \frac{v_L + v_R}{2\,S_{\mathrm{mat}}} = \frac{c_u}{2\,S_{\mathrm{mat}}}(u_L + u_R) \label{eq:wheel_v} \\
+  \omega &= \frac{v_R - v_L}{W_{\mathrm{tire}}} = \frac{c_u}{W_{\mathrm{tire}}}(u_R - u_L) \label{eq:wheel_w}
+\end{align}
+\end{subequations}
+機体中心座標 $(x, y)$ と姿勢角 $\theta$ の時間発展は式~\eqref{eq:kin_x}〜式~\eqref{eq:kin_th}の運動学方程式に従う．
+\begin{subequations}\label{eq:unicycle_kinematics}
+\begin{align}
+  \dot{x} &= v\cos\theta \label{eq:kin_x} \\
+  \dot{y} &= v\sin\theta \label{eq:kin_y} \\
+  \dot{\theta} &= \omega \label{eq:kin_th}
+\end{align}
+\end{subequations}
+式~\eqref{eq:kin_x}・式~\eqref{eq:kin_y}から $v$ を消去すると，横滑り速度が常にゼロとなる非ホロノミック拘束（式~\eqref{eq:nonholonomic_constraint}）が得られる\cite{ikeda2007}．
+\begin{equation}\label{eq:nonholonomic_constraint}
+  \dot{y}\cos\theta - \dot{x}\sin\theta = 0
+\end{equation}
+
+\section{Kanayama の軌道追従制御則}
+\sectionmark{Kanayama軌道追従制御則}
+非ホロノミック拘束下で目標軌道 $(x_r(t), y_r(t))$（ただし $\dot{x}_r^2 + \dot{y}_r^2 > 0$）へ漸近追従させるため，金山（Kanayama）らの非線形軌道追従制御則を採用する．原著論文は閲覧環境の制約があるため，本節の定式化は同制御則を明示的に記述している池田・見浪の論文\cite{ikeda2007}に基づく二次引用とする．
+
+目標軌道 $(x_r(t), y_r(t))$ から参照姿勢角 $\theta_r$，目標並進速度 $v_r$，目標角速度 $\omega_r$ は式~\eqref{eq:ref_th}〜式~\eqref{eq:ref_w}で算出される．
+\begin{subequations}\label{eq:ref_vel}
+\begin{align}
+  \theta_r &= \mathrm{atan2}(\dot{y}_r, \dot{x}_r) \label{eq:ref_th} \\
+  v_r &= \sqrt{\dot{x}_r^2 + \dot{y}_r^2} \label{eq:ref_v} \\
+  \omega_r &= \frac{\dot{x}_r \ddot{y}_r - \dot{y}_r \ddot{x}_r}{\dot{x}_r^2 + \dot{y}_r^2} \label{eq:ref_w}
+\end{align}
+\end{subequations}
+次に，図~\ref{fig:kanayama_geom}(b)の通り世界座標での誤差をロボット座標系（角度 $-\theta$ 回転）へ変換し，前後誤差 $e_x$，左横誤差 $e_y$，角度誤差 $e_\theta$ を式~\eqref{eq:err_x}〜式~\eqref{eq:err_th}で定義する\cite{ikeda2007}．
+\begin{subequations}\label{eq:kanayama_error}
+\begin{align}
+  e_x &= (x_r - x)\cos\theta + (y_r - y)\sin\theta \label{eq:err_x} \\
+  e_y &= -(x_r - x)\sin\theta + (y_r - y)\cos\theta \label{eq:err_y} \\
+  e_\theta &= \theta_r - \theta \label{eq:err_th}
+\end{align}
+\end{subequations}
+これらをゼロへ収束させる Kanayama 制御則は，正のフィードバックゲイン $k_x, k_y, k_\theta > 0$ を用いて式~\eqref{eq:kanayama_v}・式~\eqref{eq:kanayama_w}で与えられる\cite{ikeda2007}．
+\begin{subequations}\label{eq:kanayama_law}
+\begin{align}
+  v &= v_r \cos e_\theta + k_x e_x \label{eq:kanayama_v} \\
+  \omega &= \omega_r + v_r \bigl(k_y e_y + k_\theta \sin e_\theta\bigr) \label{eq:kanayama_w}
+\end{align}
+\end{subequations}
+各ゲインの物理的な役割は次の通りである．フィードフォワード項 $v_r \cos e_\theta$（式~\eqref{eq:kanayama_v}）と $\omega_r$（式~\eqref{eq:kanayama_w}）は目標点自身の並進速度と目標角速度をそのままロボットへ伝え，向きが大きくずれているときは $\cos e_\theta$ が小さくなって暴走を抑える．直進ゲイン $k_x > 0\ [\mathrm{s}^{-1}]$ は前後誤差 $e_x$ に応じて目標が前方にあれば増速，先行していれば減速する．横方向ゲイン $k_y > 0\ [\mathrm{unit}^{-2}]$ は左横誤差 $e_y$ に応じて機首を目標軌道側へ旋回させ，前進速度 $v_r$ に乗って横ずれを解消する．姿勢角ゲイン $k_\theta > 0\ [\mathrm{unit}^{-1}]$ は角度誤差 $e_\theta$ に応じて機体の向きを目標接線方向へ合わせる減衰役であり，$k_y e_y$ のみで生じる蛇行振動を抑えて軌道へ平行に収束させる．本制御則は理想運動学モデルにおいて $v_r > 0$ および $k_x, k_y, k_\theta > 0$ のもとで漸近安定であることが知られている\cite{ikeda2007}．なお，この漸近安定性の結果は角度項に $v_r$ を乗じる式~\eqref{eq:kanayama_w}に対するものである．第~\ref{chap:eval_unity}章の Unity 実装（付録~\ref{app:code}のリスト~\ref{lst:unity_core}）では，参照並進速度 $v_r$ が小さい区間でも姿勢角の修正応答を保つため，角度フィードバック項を $v_r$ に依存しない $k_\theta \sin e_\theta$ の形へ変更して実装した．したがって文献\cite{ikeda2007}の安定性証明がそのまま適用されるわけではなく，追従の安定性は第~\ref{chap:eval_unity}章のシミュレーション結果として確認する位置づけとする．
+
+算出された $(v, \omega)$ から左右モータ整数指令 $(u_L, u_R)$ への逆変換は式~\eqref{eq:vw_to_motor}を用いる（複号同順で左輪 $u_L$ に $+$，右輪 $u_R$ に $-$ を適用）．
+\begin{equation}\label{eq:vw_to_motor}
+  u_{\mathrm{fwd}} = \frac{v\,S_{\mathrm{mat}}}{c_u}, \quad
+  u_{\mathrm{rot}} = -\frac{\omega\,W_{\mathrm{tire}}}{2 c_u}, \quad
+  u_{L,R} = \mathrm{clip}\bigl(\mathrm{round}(u_{\mathrm{fwd}} \pm u_{\mathrm{rot}}),\; -115,\; 115\bigr)
+\end{equation}
+
+\section{Unity シミュレータにおける単体追従の予備実験}
+\sectionmark{単体追従の予備実験}
+予備検討として Unity 物理シミュレータ上に \texttt{toio} 単体を実装し，第~\ref{chap:chaos_sync}章で述べる R\"ossler カオス軌道（$a=0.2, b=0.2, c=5.7$）を目標として，$t = 0 \sim 500\ \mathrm{s}$ の区間で3種類の制御モードを比較した（空間スケール $S_{\mathrm{mat}} = 15.0\ \mathrm{dots/unit}$，マット中心 $(250, 250)\ \mathrm{dots}$，時間倍率 $0.50$ を用い，初期状態およびロボット初期位置姿勢は3モード間で共通としたが，予備実験当時の初期値ログは未保存である）．
+\begin{enumerate}
+  \item Mode A（オープンループ）：位置フィードバックを持たず，目標速度をロボット座標へ投影する式~\eqref{eq:modeA_v}・式~\eqref{eq:modeA_w}．
+  \begin{subequations}\label{eq:modeA}
+  \begin{align}
+    v &= \dot{x}_r \cos\theta + \dot{y}_r \sin\theta \label{eq:modeA_v} \\
+    \omega &= \dot{y}_r \cos\theta - \dot{x}_r \sin\theta \label{eq:modeA_w}
+  \end{align}
+  \end{subequations}
+  \item Mode B（P制御＋ローカル投影，$K_p = 1.0$）：世界座標の位置誤差に $K_p$ を掛けて目標速度へ加算しロボット座標へ投影する式~\eqref{eq:modeB_v}・式~\eqref{eq:modeB_w}（三角関数の加法定理で整理済み）．
+  \begin{subequations}\label{eq:modeB}
+  \begin{align}
+    v &= v_r \cos e_\theta + K_p e_x \label{eq:modeB_v} \\
+    \omega &= v_r \sin e_\theta + K_p e_y \label{eq:modeB_w}
+  \end{align}
+  \end{subequations}
+  \item Mode C（Kanayama 制御）：式~\eqref{eq:kanayama_v}・式~\eqref{eq:kanayama_w}に調整ゲイン $k_x = 0.5, k_y = 0.1, k_\theta = 0.5$ を設定．
+\end{enumerate}
+
+追従軌跡を図~\ref{fig:midterm_traj}，累積 RMSE および位置誤差の時系列を図~\ref{fig:midterm_err}，定量比較を表~\ref{tab:unity_tracking}に示す（誤差単位はシミュレータ空間の $\mathrm{unit}$，$1\ \mathrm{unit} \approx 20.4\ \mathrm{mm}$）．
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.92\linewidth}{midterm_unity_trajectories.png}{bb=0 0 978.84 353.88}
+  \caption{Unity シミュレータにおける3制御モードの R\"ossler 軌道追従結果（$t = 500\ \mathrm{s}$，緑線：目標軌道，水色線：走行軌跡）}
+  \label{fig:midterm_traj}
+\end{figure}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.90\linewidth}{midterm_unity_errors.png}{bb=0 0 986.40 348.84}
+  \caption{3制御モードの位置誤差比較（左：累積 RMSE の時間推移，右：瞬時絶対位置誤差の時間推移）}
+  \label{fig:midterm_err}
+\end{figure}
+
+\begin{table}[htb]
+  \centering
+  \small
+  \setlength{\tabcolsep}{3.5pt}
+  \caption{Unity シミュレータにおける各制御モードの位置誤差比較（$t = 0 \sim 500\ \mathrm{s}$，単位：$\mathrm{unit}$）}
+  \label{tab:unity_tracking}
+  \begin{tabular}{lrrl}
+    \toprule
+    制御モード & 最終 RMSE & 最大位置誤差 & 追従挙動の評価 \\
+    \midrule
+    Mode A（オープンループ）      & 7.305 & 17.848 & 発散（誤差蓄積により早期逸脱） \\
+    Mode B（P制御＋ローカル投影） & 0.951 & 2.884  & 追従成功（急旋回部で膨らみ発生） \\
+    Mode C（Kanayama 制御）       & 0.773 & 2.811  & 安定追従（Mode B より改善） \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Mode A は位置フィードバックを持たないため，モータ指令の整数丸めや旋回遅れによる微小な誤差が時間とともに単調に蓄積し，早期に目標アトラクタから大きく逸脱（最終 RMSE $7.305$，最大位置誤差 $17.848$）した．これによりカオス軌道追従における閉ループ制御の必要性が確認された．Mode B は式~\eqref{eq:modeB_w}と式~\eqref{eq:kanayama_w}の比較から「Kanayama 制御で目標角速度のフィードフォワード項 $\omega_r$ を省略し，横方向ゲインを $k_y = K_p/v_r$，角度ゲインを $k_\theta = 1$ と置いた簡易制御」と数理的に等価であり，閉ループ追従自体は成立したものの最終 RMSE $0.951$・最大位置誤差 $2.884$ となった．Mode C（Kanayama 制御）では，当初 $k_x = 1.0$ で目標から離れた初期位置から開始した際に生じた前後左右の発振（横滑り不可の拘束下で過大な直進指令とモータ不感帯・飽和が干渉する現象）を $k_x = 0.5$ への低減で解消した．Mode C は Mode B より最終 RMSE が $0.951$ から $0.773$ へ減少した（最大位置誤差 $2.811$）．ただし両者はゲインと $\omega_r$ の有無が異なるため，改善要因の切り分けは今後の課題である．
+
+ただし本章の検証は単一の R\"ossler 軌道に対する結果であり，第~\ref{chap:proposed}章の階層的 Chua 合成軌道への追従性能をそのまま保証するものではない．Kanayama 制御は目標並進速度 $v_r > 0$ を前提としており，第~\ref{chap:eval_unity}章の空間・時間スケーリング下で40試行の提案軌道を事前確認したところ，フィードフォワードモータ指令 $|u_{\mathrm{fwd}}| + |u_{\mathrm{rot}}|$ の $99\%$ 点は $50.3$（飽和上限 $115$ に対し十分な余裕）であった一方，急折り返し付近では $v_r < 0.2\ \mathrm{unit/s}$ となる区間が $0.49\%$，目標角速度 $|\omega_r| > 6.0\ \mathrm{rad/s}$ となる区間が $1.76\%$ 生じた．したがって提案軌道へ Kanayama 制御を適用する際は，参照角速度の上限制限を設け，参照速度が小さい場合に除算が不安定にならないよう分母に下限値を設定した上で，第~\ref{chap:eval_unity}章の複数台 Unity 実験により追従精度とモータ飽和の影響を改めて検証した．
+
+%% ===================================================================
+%% 第3章：Chua 回路・カオス同期・領域巡回の基礎と評価指標
+%% ===================================================================
+\chapter{Chua 回路・カオス同期・領域巡回の基礎と評価指標}\label{chap:chaos_sync}
+\chaptermark{カオス同期と領域巡回の基礎}
+
+\section{カオス軌道の性質と代表的な方程式}
+\sectionmark{カオス軌道と代表方程式}
+決定論的カオスとは，乱数を含まない確定的な非線形微分方程式から生み出される非周期運動であり，(1) 微分方程式の解としての滑らかさと非周期性，(2) 微小な初期差が時間とともに拡大する初期値鋭敏性（モデルが既知なら短期的には推定可能だが，観測誤差が増幅されるため長期予測が困難），(3) 有界なストレンジ・アトラクタ内部を繰り返し通過する遍歴性を持つ\cite{nakamura1997}．本研究では対称性の異なる二つの3次元カオス系を扱う．
+
+\subsection{R\"ossler 方程式}
+第~\ref{chap:kanayama}章の予備実験および第~\ref{chap:eval_theory}章の比較対象で用いる R\"ossler 方程式は，状態 $\boldsymbol{s} = [x, y, z]^\top$ と正の定数パラメータ $(a, b, c)$ を用いて式~\eqref{eq:rossler_x}〜式~\eqref{eq:rossler_z}で定義される（標準パラメータ $a = 0.2,\; b = 0.2,\; c = 5.7$）\cite{nakamura1997}．
+\begin{subequations}\label{eq:rossler}
+\begin{align}
+  \dot{x} &= -y - z \label{eq:rossler_x} \\
+  \dot{y} &= x + a y \label{eq:rossler_y} \\
+  \dot{z} &= b + z (x - c) \label{eq:rossler_z}
+\end{align}
+\end{subequations}
+式~\eqref{eq:rossler_x}の $-y$ と式~\eqref{eq:rossler_y}の $+x$ は $(x, y)$ 平面上での基本回転を表し，発散パラメータ $a = 0.2$ が渦を外側へ広げる引き伸ばしを担う．また $x < c$ の間は $z$ が $0$ 付近に抑えられるが，$x$ が折り畳み閾値 $c = 5.7$ を超えると $z$ が急増して式~\eqref{eq:rossler_x}の $-z$ 項により軌道を内側へ引き戻す．折り畳みが $x > c$ の片側だけで起こるため，軌道形状は原点に対し非対称な単一の渦（円環状）となり，正方形領域へそのまま写像すると中心付近や四隅に通過しない空白領域が生じやすい．
+
+\subsection{Chua 回路方程式と奇対称性}
+提案手法の核となる Chua 回路方程式は，非線形電子回路の状態方程式を無次元化したものであり，文献\cite[p.~1591]{matsuo2003}の無次元化 Chua モデル（損失項 $p_3 = 0$ の理想系）に基づき，状態 $\boldsymbol{s} = [x, y, z]^\top$ に対し式~\eqref{eq:chua_x}〜式~\eqref{eq:chua_z}および3区間区分線形関数 $g(x)$（式~\eqref{eq:chua_diode}）で定義される（本研究ではダブルスクロール・アトラクタを生成する代表パラメータ $\alpha = 15.6,\; \beta = 28.0,\; m_0 = -1.143,\; m_1 = -0.714$ を用いる；傾きパラメータおよび $\alpha$ のダブルスクロール発生範囲については文献\cite[p.~652]{kodaka1997}も参照）．
+\begin{subequations}\label{eq:chua_ode}
+\begin{align}
+  \dot{x} &= \alpha \bigl(y - x - g(x)\bigr) \label{eq:chua_x} \\
+  \dot{y} &= x - y + z \label{eq:chua_y} \\
+  \dot{z} &= -\beta y \label{eq:chua_z}
+\end{align}
+\end{subequations}
+\begin{equation}\label{eq:chua_diode}
+  g(x) = m_1 x + \frac{1}{2}(m_0 - m_1)\bigl(|x + 1| - |x - 1|\bigr)
+\end{equation}
+ここで $(x, y, z)$ は無次元化された2つのコンデンサ電圧とインダクタ電流に対応し，$\alpha$ は $x$ 方向の遷移速度比，$\beta$ は共振周波数比を決める．区分線形関数 $g(x)$ は折れ点 $|x| = 1$ を境に傾きが切り替わり，内側区間（$|x| \le 1$）では強い負の傾き $m_0 = -1.143$ で軌道を発散させ，外側区間（$|x| > 1$）では緩やかな負の傾き $m_1 = -0.714$ へ切り替わって軌道を左右2つの渦の周りへ留める．$\dot{x} = \dot{y} = \dot{z} = 0$ を解くと，原点の不安定平衡点 $(0,0,0)$ に加えて，外側区間に対称な二つの渦中心（平衡点）$x_{\mathrm{eq}} = \pm(m_1 - m_0)/(1 + m_1) = \pm 1.5$，$y_{\mathrm{eq}} = 0$，$z_{\mathrm{eq}} = \mp 1.5$ が得られ，左右2つの渦を不規則に行き来するダブルスクロール・アトラクタを形成する．さらに $g(-x) = -g(x)$ より，ベクトル場 $\boldsymbol{f}(\boldsymbol{s}) = [\dot{x}, \dot{y}, \dot{z}]^\top$ 全体について式~\eqref{eq:odd_symmetry}の奇対称性が厳密に成り立つ．
+\begin{equation}\label{eq:odd_symmetry}
+  g(-x) = -g(x), \qquad \boldsymbol{f}(-\boldsymbol{s}) = -\boldsymbol{f}(\boldsymbol{s})
+\end{equation}
+すなわち $\boldsymbol{s}(t)$ が解であれば符号反転した $-\boldsymbol{s}(t)$ も同じ方程式の解となり，これが逆位相同期による空間分担の根拠となる．
+
+\section{カオス同期と複数台巡回における課題}
+\sectionmark{カオス同期と複数台化の課題}
+2つのカオス系 $\boldsymbol{s}_1(t), \boldsymbol{s}_2(t)$ に状態差に比例する線形結合（同期結合強度 $K \ge 0$）を加えた結合系を式~\eqref{eq:sync_node1}・式~\eqref{eq:sync_node2}に示す．
+\begin{subequations}\label{eq:basic_coupled_sync}
+\begin{align}
+  \dot{\boldsymbol{s}}_1 &= \boldsymbol{f}(\boldsymbol{s}_1) + K(\boldsymbol{s}_2 - \boldsymbol{s}_1) \label{eq:sync_node1} \\
+  \dot{\boldsymbol{s}}_2 &= \boldsymbol{f}(\boldsymbol{s}_2) + K(\boldsymbol{s}_1 - \boldsymbol{s}_2) \label{eq:sync_node2}
+\end{align}
+\end{subequations}
+結合強度 $K$ が十分大きければ，異なる初期状態から出発しても状態差 $\boldsymbol{s}_1(t) - \boldsymbol{s}_2(t)$ がゼロへ収束し，$\boldsymbol{s}_1(t) = \boldsymbol{s}_2(t)$ のままカオス運動を続けるカオス同期が達成される\cite{matsuo2003}．4種類の3次元カオス系（Thomas，R\"ossler，Lorenz，Halvorsen）における2ノード同期過程を図~\ref{fig:chaos_2nodes_sync}に示す．図~\ref{fig:chaos_2nodes_sync}の通り，数値軌道単体では4系いずれも $(x, y)$ 平面および $x(t)$ 波形において $t \approx 1 \sim 5$ の短時間で同一軌道へ合流する（2台ロボットによる物理追従を含めた収束過程は付録~\ref{app:figs}の図~\ref{fig:chaos_robot_tracking_sync}参照）．
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.58\linewidth}{chaos_2nodes_sync_trajectories.png}{bb=0 0 839.93 1055.91}
+  \caption{状態結合された4種類の2ノード3次元カオス系（Thomas，R\"ossler，Lorenz，Halvorsen）の同期収束過程}
+  \label{fig:chaos_2nodes_sync}
+\end{figure}
+
+しかし通常の同相同期を領域巡回へそのまま使うと，全ロボットが同時刻に同一地点へ重なってしまい，複数台を導入する意味が失われる．また非対称な R\"ossler 系では逆位相同期が成り立たない．そこで奇対称な Chua 回路と階層的な空間構成が必要となる．
+
+\section{領域巡回問題の設定と評価指標}
+\sectionmark{領域巡回問題と評価指標}
+監視領域を $2^n \times 2^n$ 正方グリッド $[0, N] \times [0, N]$（$N = 2^n$，基本検証では $N = 4$ の16マス），ロボット台数を $R$ 台（基本検証では $R = 4$）とする．連続座標 $(X_r(t), Y_r(t))$ から列番号 $i_r$，行番号 $j_r$，通しマス番号 $c_r \in \{1, \dots, N^2\}$ を式~\eqref{eq:cell_i}〜式~\eqref{eq:cell_c}で定める．
+\begin{subequations}\label{eq:cell_index}
+\begin{align}
+  i_r(t) &= \mathrm{clip}(\lfloor X_r(t) \rfloor + 1,\; 1,\; N) \label{eq:cell_i} \\
+  j_r(t) &= \mathrm{clip}(\lfloor Y_r(t) \rfloor + 1,\; 1,\; N) \label{eq:cell_j} \\
+  c_r(t) &= (j_r(t) - 1) N + i_r(t) \label{eq:cell_c}
+\end{align}
+\end{subequations}
+各時刻 $\tau$（刻み幅 $\Delta\tau$）において，マス $c$ が最後に訪問されてから連続して経過した未訪問時間 $I_c(\tau)\ [\tau]$（評価開始時は $I_c = 0$ で初期化）を式~\eqref{eq:idleness_def}で定義する．なお式~\eqref{eq:idleness_def}の時間は無次元化された正規化時間 $\tau$ を用いる（第~\ref{chap:eval_unity}章の Unity 設定では $\tau = 1$ が物理時間 $2.5\ \mathrm{s}$ に相当する）．
+\begin{equation}\label{eq:idleness_def}
+  I_c(\tau) =
+  \begin{cases}
+    0 & \bigl(\exists r \in \{0, \dots, R-1\},\; c_r(\tau) = c\bigr) \\
+    I_c(\tau - \Delta\tau) + \Delta\tau & (\text{それ以外の不在時})
+  \end{cases}
+\end{equation}
+過渡期間を除いた定常評価時刻 $\tau_k\ (k = 1, \dots, K_{\mathrm{eval}})$ に対し，以下の5指標で性能を評価する．
+\begin{enumerate}
+  \item 未訪問時間の平均 $\mu_I\ [\tau]$（式~\eqref{eq:metric_mean}）：全時刻・全マスにわたる $I_c(\tau_k)$ の平均．
+  \item 未訪問時間の分散 $\sigma_I^2\ [\tau^2]$（式~\eqref{eq:metric_var}）：全時刻・全マスにわたる $I_c(\tau_k)$ の分散．なお本指標は各マスの時間変動とマス間の空間的な偏りの双方を含むため，空間的な偏りのみを確認する際は各マスの時間平均 $\bar{I}_c = \frac{1}{K_{\mathrm{eval}}}\sum_{k=1}^{K_{\mathrm{eval}}} I_c(\tau_k)$ に対するマス間空間分散 $\sigma_{\mathrm{cell}}^2 = \frac{1}{N^2}\sum_{c=1}^{N^2}(\bar{I}_c - \mu_I)^2$ を補助的に参照する．
+  \begin{subequations}\label{eq:metric_mean_var}
+  \begin{align}
+    \mu_I &= \frac{1}{K_{\mathrm{eval}} N^2} \sum_{k=1}^{K_{\mathrm{eval}}} \sum_{c=1}^{N^2} I_c(\tau_k) \label{eq:metric_mean} \\
+    \sigma_I^2 &= \frac{1}{K_{\mathrm{eval}} N^2} \sum_{k=1}^{K_{\mathrm{eval}}} \sum_{c=1}^{N^2} \bigl(I_c(\tau_k) - \mu_I\bigr)^2 \label{eq:metric_var}
+  \end{align}
+  \end{subequations}
+  \item 最大未訪問時間 $\tau_{\max}\ [\tau]$：$\tau_{\max} = \max_{k, c} I_c(\tau_k)$．最悪の監視空白時間を表す．ただし評価区間内に1回も訪問されないマスがある場合，$\tau_{\max}$ は評価時間の長さ $T_{\mathrm{eval}}$ で頭打ちになる．
+  \item 重複率 $O_{\mathrm{lap}}\ [\%]$（式~\eqref{eq:overlap_def}）：全評価ステップのうち，2台以上が同時に同一マスに滞在したステップの割合（$\mathbb{I}(\cdot)$ は指示関数）．これはマス粒度での空間的な重複割合であり，機体同士の物理的な衝突率ではない．物理的な接触の有無は第~\ref{chap:eval_unity}章の Unity 実験で別途確認する．
+  \begin{equation}\label{eq:overlap_def}
+    O_{\mathrm{lap}} = \frac{100}{K_{\mathrm{eval}}} \sum_{k=1}^{K_{\mathrm{eval}}} \mathbb{I}\Bigl(\bigl|\{c_0(t_k), \dots, c_{R-1}(t_k)\}\bigr| < R\Bigr)
+  \end{equation}
+  \item 領域被覆率 $[\%]$：評価時間内に1回以上訪問されたマスの割合．
+\end{enumerate}
+
+%% ===================================================================
+%% 第4章：提案手法
+%% ===================================================================
+\chapter{提案手法：階層的 $90^\circ$ 回転 Chua ステージ独立同期}\label{chap:proposed}
+\chaptermark{提案手法：階層的Chua同期}
+
+\section{基本構成：奇対称 Chua 回路による隣接2マスの分担}
+\sectionmark{基本構成：2マス分担}
+まず最小単位として，横並びの $1 \times 2$ マスを2台のロボット（$r = 0, 1$）で分担する構成を考える．Chua 回路の奇対称性（式~\eqref{eq:odd_symmetry}）を利用し，極性 $p_0 = -1,\; p_1 = +1$ を与えて式~\eqref{eq:anti_sync_s0}・式~\eqref{eq:anti_sync_s1}のように逆位相結合する．
+\begin{subequations}\label{eq:anti_sync_2robots}
+\begin{align}
+  \dot{\boldsymbol{s}}_0 &= \boldsymbol{f}(\boldsymbol{s}_0) + K_{\mathrm{sync}}(-\boldsymbol{s}_1 - \boldsymbol{s}_0) \label{eq:anti_sync_s0} \\
+  \dot{\boldsymbol{s}}_1 &= \boldsymbol{f}(\boldsymbol{s}_1) + K_{\mathrm{sync}}(-\boldsymbol{s}_0 - \boldsymbol{s}_1) \label{eq:anti_sync_s1}
+\end{align}
+\end{subequations}
+十分な結合強度のもとで和 $\boldsymbol{s}_0(t) + \boldsymbol{s}_1(t) \to \boldsymbol{0}$，すなわち $\boldsymbol{s}_1(t) = -\boldsymbol{s}_0(t)$ が成り立つ．これにより2台は常に左右反対側の渦（隣接2マス）を分担し，渦の遷移に伴って一斉に担当マスを交代する（図~\ref{fig:chua_2cells}）．
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.52\linewidth}{chua_2cells_sync_verification.png}{bb=0 0 902.33 557.23}
+  \caption{$1 \times 2$ 領域における2台ロボットの逆位相同期と担当マスの交代}
+  \label{fig:chua_2cells}
+\end{figure}
+
+\section{$90^\circ$ 回転と2倍拡大による $2^n \times 2^n$ グリッド構成}
+\sectionmark{階層的回転拡大による空間構成}
+前節の $1 \times 2$ 変位を「$90^\circ$ 回転」と「2倍拡大」で交互に重ね合わせることで，$2^n \times 2^n$ 正方グリッド（合計 $2n$ ステージ，$L = 0, 1, \dots, 2n-1$，解像度レベル $\ell = \lfloor L/2 \rfloor$）へ拡張する．$4 \times 4$ グリッド（$n=2$）では，Stage 1（$L=0$，横 $\pm 0.5$ マス基準），Stage 2（$L=1$，$90^\circ$ 回転・縦 $\pm 0.5$ マス基準），Stage 3（$L=2$，2倍拡大・横），Stage 4（$L=3$，2倍拡大・縦）の4ステージを足し合わせる（図~\ref{fig:chua_addition}，時系列スナップショットは付録~\ref{app:figs}の図~\ref{fig:chua_snapshots}参照）．なお本構成は $2^n \times 2^n$ 正方グリッド向けであり，一般の $N \times M$ 長方形領域での有用性は未検証である．
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.59\linewidth}{chua_1x2_2x2_2x4_4x4_addition.png}{bb=0 0 1016.56 614.35}
+  \caption{階層的 $90^\circ$ 回転・拡大 Chua 軌道の重ね合わせによる $4 \times 4$ 巡回軌道生成}
+  \label{fig:chua_addition}
+\end{figure}
+
+ステージ $L$・ロボット $r$ の状態 $\boldsymbol{s}_{L,r} = [x_{L,r}, y_{L,r}, z_{L,r}]^\top$ から各ステージの変位成分 $(u_{L,r}, v_{L,r})$ を式~\eqref{eq:norm_u}・式~\eqref{eq:norm_v}で算出する．
+\begin{subequations}\label{eq:norm_disp}
+\begin{align}
+  u_{L,r}(t) &= \frac{x_{L,r}(t)}{3.0}\,\gamma_{\mathrm{scale}} \label{eq:norm_u} \\
+  v_{L,r}(t) &= 0.55\,y_{L,r}(t)\,\gamma_{\mathrm{scale}} \label{eq:norm_v}
+\end{align}
+\end{subequations}
+各定数の意味と設計根拠は次の通りである．(1) $x$ 成分の正規化係数 $3.0$（式~\eqref{eq:norm_u}）は，平衡点 $x_{\mathrm{eq}} = \pm 1.5$ の周囲に広がる $x$ 振幅を $3.0$ で割ることで平衡点位置を隣接2マスの中心（$\pm 0.5$ マス）へ対応させる値である．(2) $y$ 成分の倍率 $0.55$（式~\eqref{eq:norm_v}）は，振幅の小さい変数 $y$ に対して1マス内部での適度な2次元の広がりを与えつつ隣接列へはみ出さない比率である．(3) 振幅縮小係数 $\gamma_{\mathrm{scale}} = 0.80$ は，4ステージの最大振幅が同方向に重なった際の外周壁接触率を $\gamma_{\mathrm{scale}} = 1.00$ 時の $5.20\%$ から $0.00\%$ へ解消するための安全係数である（比較図は付録~\ref{app:figs}の図~\ref{fig:chua_scaling}参照）．なお $\gamma_{\mathrm{scale}} = 0.80$ を乗じることで，基本ステージ（$\ell = 0$）における平衡点位置はセル中心の $\pm 0.5$ マスではなく $\pm 0.4$ マス（上位ステージ $\ell$ では $\pm 0.4 \cdot 2^\ell$ マス）へとやや内側へ縮むが，外周壁への衝突回避と引き換えに許容する設計としている．(4) $y$ 成分の減衰係数 $w_L = 1.5^{-L}$ は，上位ステージ（$L = 2, 3$）の $y$ 方向変位 $v_{L,r}$ が $2^\ell$ 倍に拡大されて下位階層の領域分担を乱すのを防ぐために導入している．
+
+各ステージの変位（式~\eqref{eq:stage_disp}）を領域中心 $(2^{n-1}, 2^{n-1})$ へ足し合わせ，ロボット $r$ の目標座標 $(X_r, Y_r)$ を式~\eqref{eq:super_x}・式~\eqref{eq:super_y}で得る．
+\begin{equation}\label{eq:stage_disp}
+  (\Delta X_{L,r}, \Delta Y_{L,r}) =
+  \begin{cases}
+    \bigl( 2^{\ell}\,u_{L,r},\; 2^{\ell}\,w_L\,v_{L,r} \bigr) & (L = 2\ell:\; 0^\circ\text{回転・横軸 } X) \\
+    \bigl( -2^{\ell}\,w_L\,v_{L,r},\; 2^{\ell}\,u_{L,r} \bigr) & (L = 2\ell+1:\; 90^\circ\text{回転・縦軸 } Y)
+  \end{cases}
+\end{equation}
+\begin{subequations}\label{eq:superposition_pos}
+\begin{align}
+  X_r(t) &= 2^{n-1} + \sum_{L=0}^{2n-1} \Delta X_{L,r}(t) \label{eq:super_x} \\
+  Y_r(t) &= 2^{n-1} + \sum_{L=0}^{2n-1} \Delta Y_{L,r}(t) \label{eq:super_y}
+\end{align}
+\end{subequations}
+また下位階層の各マス内を巡回してから上位階層の $2 \times 2$ ブロック間へ遷移するよう，ステージ $L$ の時間発展速度係数を $\omega_L = 1.30^{-L}$ と設定する．
+
+\section{2進ビット極性割り当てとステージ独立同期}
+\sectionmark{2進極性とステージ独立同期}
+各ロボット $r \in \{0, \dots, R-1\}$ のロボットごとの基準座標 $(c_{x,r}, c_{y,r})$ と極性 $p_{L,r} \in \{-1, +1\}$ を式~\eqref{eq:init_cx}〜式~\eqref{eq:bit_polarity}で定める（$4 \times 4$・4台での割り当てを表~\ref{tab:polarity_4x4}に示す）．
+\begin{subequations}\label{eq:init_cell_coord}
+\begin{align}
+  c_{x,r} &= r \bmod N \label{eq:init_cx} \\
+  c_{y,r} &= \bigl(r + \lfloor r / N \rfloor\bigr) \bmod N \label{eq:init_cy}
+\end{align}
+\end{subequations}
+\begin{subequations}\label{eq:bit_polarity}
+\begin{align}
+  b_{L,r} &=
+  \begin{cases}
+    \lfloor c_{x,r} / 2^{\ell} \rfloor \bmod 2 & (L = 2\ell) \\
+    \lfloor c_{y,r} / 2^{\ell} \rfloor \bmod 2 & (L = 2\ell + 1)
+  \end{cases} \label{eq:bit_extract} \\
+  p_{L,r} &= 2\,b_{L,r} - 1 \in \{-1, +1\} \label{eq:polarity_sign}
+\end{align}
+\end{subequations}
+
+\begin{table}[htb]
+  \centering
+  \small
+  \setlength{\tabcolsep}{4.5pt}
+  \caption{$4 \times 4$ グリッド・4台ロボットにおける2進座標と各ステージの同期極性 $p_{L,r}$}
+  \label{tab:polarity_4x4}
+  \begin{tabular}{ccccccccc}
+    \toprule
+    ロボット $r$ & $(c_{x,r}, c_{y,r})$ & 2進表現 & $p_{0,r}$ & $p_{1,r}$ & $p_{2,r}$ & $p_{3,r}$ & 基準セル \\
+    \midrule
+    $r = 0$ & $(0, 0)$ & $(00_2, 00_2)$ & $-1$ & $-1$ & $-1$ & $-1$ & 左下 $(0,0)$ \\
+    $r = 1$ & $(1, 1)$ & $(01_2, 01_2)$ & $+1$ & $+1$ & $-1$ & $-1$ & 左下 $(1,1)$ \\
+    $r = 2$ & $(2, 2)$ & $(10_2, 10_2)$ & $-1$ & $-1$ & $+1$ & $+1$ & 右上 $(2,2)$ \\
+    $r = 3$ & $(3, 3)$ & $(11_2, 11_2)$ & $+1$ & $+1$ & $+1$ & $+1$ & 右上 $(3,3)$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+各ステージ $L$ で他ステージとは独立に極性補正後の平均状態 $\boldsymbol{S}_{L,\mathrm{ref}}(t)$（式~\eqref{eq:stage_sref}）を求め，ステージ独立同期の微分方程式（式~\eqref{eq:stage_sync_ode}）を定義する．本研究では $K_{\mathrm{sync}} = 3.0$ とした（最も遅い $L=3$ でも実効結合 $\omega_3 K_{\mathrm{sync}} \approx 1.37$ となり数単位時間以内に収束するため）．
+\begin{subequations}\label{eq:stage_sync_system}
+\begin{align}
+  \boldsymbol{S}_{L,\mathrm{ref}}(t) &= \frac{1}{R} \sum_{j=0}^{R-1} p_{L,j}\,\boldsymbol{s}_{L,j}(t) \label{eq:stage_sref} \\
+  \dot{\boldsymbol{s}}_{L,r} &= \omega_L \Bigl[ \boldsymbol{f}(\boldsymbol{s}_{L,r}) + K_{\mathrm{sync}} \bigl(p_{L,r}\,\boldsymbol{S}_{L,\mathrm{ref}}(t) - \boldsymbol{s}_{L,r}\bigr) \Bigr] \label{eq:stage_sync_ode}
+\end{align}
+\end{subequations}
+変換変数 $\tilde{\boldsymbol{s}}_{L,r} = p_{L,r}\boldsymbol{s}_{L,r}$ を導入すると，奇対称性（式~\eqref{eq:odd_symmetry}）より $p_{L,r}\boldsymbol{f}(\boldsymbol{s}_{L,r}) = \boldsymbol{f}(\tilde{\boldsymbol{s}}_{L,r})$ が成り立ち，式~\eqref{eq:stage_sync_ode}は $\dot{\tilde{\boldsymbol{s}}}_{L,r} = \omega_L [\boldsymbol{f}(\tilde{\boldsymbol{s}}_{L,r}) + K_{\mathrm{sync}}(\boldsymbol{S}_{L,\mathrm{ref}} - \tilde{\boldsymbol{s}}_{L,r})]$ と標準的な同相同期形へ帰着する\cite{matsuo2003}．したがって同期達成後には $\boldsymbol{s}_{L,r}(t) = p_{L,r}\boldsymbol{S}_{L,\mathrm{ref}}(t)$ となる．ここで $R = N = 4$ では式~\eqref{eq:init_cx}・式~\eqref{eq:init_cy}により常に $c_{x,r} = c_{y,r} = r$ となるため，表~\ref{tab:polarity_4x4}の通り全ロボットで $p_{0,r} = p_{1,r}$ かつ $p_{2,r} = p_{3,r}$ が成り立つ．同期後の位置は中心 $(2,2)$ に対し $(2,2) + p_{0,r}\boldsymbol{A}(\tau) + p_{2,r}\boldsymbol{B}(\tau)$（$\boldsymbol{A}, \boldsymbol{B}$ は下位・上位2ステージの合成変位）の形をとるため，$(r=0,3)$ と $(r=1,2)$ は中心まわりの点対称ペアとなり，4台は4つの $2 \times 2$ ブロックを1台ずつ分担するのではなく対角2ブロックへ2台ずつ占有しやすい．第~\ref{chap:eval_theory}章と同条件の40試行で実測すると，クリップ前座標での点対称からのずれ $|X_a + X_b - 4| + |Y_a + Y_b - 4|$ の平均はペア $(0,3)$ で $0.0014$ マス，$(1,2)$ で $0.0010$ マスであり，占有ブロック数は2個が $73.65\%$・4個が $26.29\%$（$(0,1)$ が同じブロックに滞在する割合 $71.10\%$，$(2,3)$ は $71.07\%$）であった．
+
+ここで初期条件とカオス性に関して次の三点を明確に区別しておく．
+\begin{enumerate}
+  \item 同期の意味と実験間の違い：同一実験内で異なる初期値を持つロボット同士は極性補正後に共通軌道 $\boldsymbol{S}_{L,\mathrm{ref}}(t)$ へ同期するが，実験ごとに初期値を変えれば同期後の共通軌道自体は異なる軌道となる（毎回同じ軌道へ収束するわけではない）．
+  \item 全ロボットが完全に同一初期値の場合の制約：全ロボットを完全同一の初期状態から始めると，$\sum_r p_{L,r} = 0$ より $\boldsymbol{S}_{L,\mathrm{ref}}(0) = \boldsymbol{0}$ となって対称性が破れず分担が成立しない（数値確認では重複率 $100.0\%$・被覆率 $6.2\%$）．したがってロボット間で異なる初期状態を与える必要がある．
+  \item 単体カオス性と合成軌道の区別：単体 Chua 回路がカオス系であることと，合成軌道全体が厳密な意味でカオスであることは同一視しない．単一試行での簡易確認として Stage 1 のロボット $0$ の初期値 $x$ のみに $10^{-3}$ の微小摂動（初期位置差 $6.7 \times 10^{-5}$ マス）を与えたところ，4台平均の軌道間距離は $\tau = 20$ で $0.064$ マス，$\tau = 30$ で $0.232$ マス，最大 $1.093$ マスまで拡大した．これは第~\ref{chap:eval_theory}章（\ref{sec:predictability}節）で行う300試行の予測されにくさ簡易評価の単一試行版に相当する．
+\end{enumerate}
+
+%% ===================================================================
+%% 第5章：理論軌道による比較実験と統計的検証
+%% ===================================================================
+\chapter{理論軌道による比較実験と統計的検証}\label{chap:eval_theory}
+\chaptermark{比較実験と統計的検証}
+
+\section{共通実験条件と初期値の与え方（$4 \times 4$ マス・4台固定）}
+\sectionmark{共通実験条件と初期値}
+本章では非ホロノミック拘束を含まない理論軌道（式~\eqref{eq:super_x}・式~\eqref{eq:super_y}）に対する Python 数値シミュレーション評価を行う．評価領域は $4 \times 4$ マス，台数は $R = 4$ 台に固定した．Chua 回路方程式は無次元化されているため，本章では微分方程式の無次元内部時間を正規化時間 $\tau$ と呼ぶ（第~\ref{chap:eval_unity}章の Unity 設計では物理周期 $0.02\ \mathrm{s}$・時間倍率 $0.40$ に対応し，$\tau = 1$ が物理時間 $2.5\ \mathrm{s}$ に相当する）．式~\eqref{eq:stage_sync_ode}を4次 Runge--Kutta（RK4）法により刻み幅 $\Delta\tau = 0.008$ で $5{,}000$ 歩（総正規化時間 $40.0$）積分し，先頭 $400$ 歩（同期過渡期間 $\tau = 3.20$）を除いた後半 $K_{\mathrm{eval}} = 4{,}600$ 歩（評価区間 $T_{\mathrm{eval}} = 36.80$）で第~\ref{chap:chaos_sync}章の5指標を算出した（コア実装は付録~\ref{app:code}，パラメータ一覧は付録~\ref{app:params}参照）．
+
+公平な比較のため，全手法で初期条件は $n = 40$ 試行（$\mathrm{seed} = 100 \sim 139$）とした．提案手法および Chua 系比較方式の初期状態は，単体 Chua 回路を事前積分して得た有限個（$60{,}000$ 点）のサンプル点集合から，極性 $p_{L,r}$ に依存せず各ステージ・各ロボットごとにインデックスを一様ランダムに独立抽出して与えた（表~\ref{tab:conventional_cmp}・表~\ref{tab:sync_ablation}はすべてこの統一プログラムで再計算した値である）．なおランダム初期条件5試行でステージ別同期誤差 $\|\,p_{L,r}\boldsymbol{s}_{L,r} - \boldsymbol{S}_{L,\mathrm{ref}}\,\|$ を実測したところ，400歩時点で Stage 1〜3 は既に $0.01$ 未満，最も遅い Stage 4 でも $0.077$（$\tau = 4.72$ で $0.01$ 未満）へ収束することを確認した（収束曲線は付録~\ref{app:figs}の図~\ref{fig:sync_err_conv}参照）．
+
+\section{他方式との等速度比較}
+\sectionmark{他方式との比較}
+4台の平均移動速度を全手法で提案手法と同一の約 $1.06\ \mathrm{cell/\tau}$ へ揃え，以下の4方式と比較した（なお表~\ref{tab:conventional_cmp}で比較3のみ $1.07\ \mathrm{cell/\tau}$ となっているのは，実測平均 $1.0704$ 対提案 $1.0649$［差 $0.5\%$］の標本ばらつきと小数第2位丸めによるものである）．
+\begin{itemize}
+  \item 比較1（周期巡回：$2 \times 2$ ブロックループ）：各ロボットが担当の $2 \times 2$ ブロックの4マス中心を一定速度 $1.06\ \mathrm{cell/\tau}$ で決定論的に周回（初期位相のみランダム）．効率の理想基準である．
+  \item 比較2（単一 R\"ossler 軌道）：単一の R\"ossler アトラクタを $4 \times 4$ 領域へ写像し，4台が独立なランダム初期位相から巡回．
+  \item 比較3（単一 Chua・異方拡大）：1段階の Chua 回路を $x, y$ 軸独立にスケーリングして $4 \times 4$ 領域全体へ引き伸ばし，4台が独立なランダム初期位相から巡回．
+  \item 比較4（定速・方向拡散型ランダムウォーク／Persistent Random Walk，以下，方向拡散モデル）：位置変位ではなく，一定速度 $v_0 = 1.06\ \mathrm{cell/\tau}$ で前進しつつ進行角 $\theta_{r,k}$ を確率的に拡散させるモデル（式~\eqref{eq:prw_th}〜式~\eqref{eq:prw_y}，初期位置・角度はランダム）．
+  \begin{subequations}\label{eq:prw_model}
+  \begin{align}
+    \theta_{r, k+1} &= \theta_{r, k} + \sigma_\theta \sqrt{\Delta\tau}\,\xi_{r, k}, \qquad \xi_{r, k} \sim \mathcal{N}(0, 1) \label{eq:prw_th} \\
+    X_{r, k+1} &= X_{r, k} + v_0 \cos\theta_{r, k+1}\,\Delta\tau \label{eq:prw_x} \\
+    Y_{r, k+1} &= Y_{r, k} + v_0 \sin\theta_{r, k+1}\,\Delta\tau \label{eq:prw_y}
+  \end{align}
+  \end{subequations}
+  標準偏差に $\sqrt{\Delta\tau}$ を乗じるのは連続時間の回転拡散を離散近似し，$\Delta\tau$ を変えても単位時間あたりの角度分散 $\sigma_\theta^2\ [\mathrm{rad^2/\tau}]$ を不変に保つためである（基準値 $\sigma_\theta = 1.5\ \mathrm{rad/\sqrt{\tau}}$）．外周壁では鏡面反射（左右壁で $\theta \leftarrow \pi - \theta$，上下壁で $\theta \leftarrow -\theta$）を行う．等速・非周期の比較基準として妥当である一方，壁面反射が不連続なため差動二輪ロボットの滑らかな目標軌道には不向きであり，協調機構も持たないという限界がある．
+\end{itemize}
+
+40試行の結果を表~\ref{tab:conventional_cmp}，図~\ref{fig:chua_vs_conv}，図~\ref{fig:conv_heatmaps}に示す．
+
+\begin{table}[htb]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.0pt}
+  \caption{等速度・ランダム初期条件40試行（$4 \times 4$ マス・4台固定）における巡回性能比較}
+  \label{tab:conventional_cmp}
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    巡回手法（$n = 40$ 試行） & 速度 & 未訪問平均 & 未訪問分散 & 最大未訪問 & 重複率 & 被覆率 \\
+                               & [cell/$\tau$] & $\mu_I$ [$\tau$] & $\sigma_I^2$ [$\tau^2$] & $\tau_{\max}$ [$\tau$] & $O_{\mathrm{lap}}$ [\%] & [\%] (完全) \\
+    \midrule
+    提案手法（階層 Chua＋独立同期） & $1.06$ & $2.93 \pm 0.52$ & $18.93 \pm 11.14$ & $22.08 \pm 6.26$ & $9.5 \pm 2.3$ & $99.4$ (38/40) \\
+    比較1（周期巡回：$2\times 2$ループ） & $1.06$ & $1.03 \pm 0.00$ & $0.85 \pm 0.00$ & $2.82 \pm 0.00$ & $0.0 \pm 0.0$ & $100.0$ (40/40) \\
+    比較2（単一 R\"ossler 軌道） & $1.06$ & $2.89 \pm 0.38$ & $27.61 \pm 1.48$ & $36.80 \pm 0.00$ & $43.3 \pm 23.7$ & $93.8$ (0/40) \\
+    比較3（単一 Chua・異方拡大） & $1.07$ & $2.38 \pm 0.75$ & $11.12 \pm 10.50$ & $17.32 \pm 5.02$ & $42.9 \pm 17.5$ & $100.0$ (40/40) \\
+    比較4（方向拡散モデル） & $1.06$ & $3.15 \pm 0.58$ & $17.43 \pm 10.16$ & $21.78 \pm 5.54$ & $34.6 \pm 8.0$ & $99.8$ (39/40) \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{2pt}\raggedright\scriptsize
+  注：$\pm$ は $n = 40$ 試行の標本標準偏差（$\mathrm{ddof}=1$），$\mu_I$・$\tau_{\max}$ は正規化時間 $\tau$ 基準（$\Delta\tau = 0.008,\; T_{\mathrm{eval}} = 36.80$；Unity 時間倍率 $0.40$ では $\tau = 1$ が物理時間 $2.5\ \mathrm{s}$ に相当）．評価時間内に未訪問マスがある場合，$\tau_{\max}$ は $T_{\mathrm{eval}} = 36.80$ で頭打ちになる．全16検定（4方式×4指標，両側検定）の Holm 補正後も，提案手法の重複率は比較2〜4に対し $p_{\mathrm{Holm}} \le 4.04 \times 10^{-10}$ で有意に低い一方，$\mu_I, \sigma_I^2, \tau_{\max}$ では比較1（$p_{\mathrm{Holm}} \le 1.21 \times 10^{-11}$）と比較3（$p_{\mathrm{Holm}} \le 0.0092$）が提案手法より有意に小さい．
+\end{table}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.62\linewidth}{chua_vs_conventional_methods.png}{bb=0 0 858.24 485.64}
+  \caption{比較4方式と提案手法の代表軌跡（$\mathrm{seed}=100$）および40試行平均の巡回指標・重複率比較}
+  \label{fig:chua_vs_conv}
+\end{figure}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.86\linewidth}{chua_fixed_seed_10_conventional_heatmaps.png}{bb=0 0 1144.44 266.40}
+  \caption{40試行平均における提案手法と比較4方式の16マス別平均未訪問時間ヒートマップ}
+  \label{fig:conv_heatmaps}
+\end{figure}
+
+表~\ref{tab:conventional_cmp}と図~\ref{fig:chua_vs_conv}・図~\ref{fig:conv_heatmaps}から，各巡回方式の特性とトレードオフが読み取れる．
+\begin{itemize}
+  \item 周期巡回（比較1）および単一 Chua 異方拡大（比較3）との効率トレードオフ：4つの $2 \times 2$ ブロックを固定経路で周回する比較1は，未訪問平均 $1.03\tau$・分散 $0.85\tau^2$・最大未訪問時間 $2.82\tau$・重複率 $0.0\%$・完全被覆 $40/40$ と全効率指標で最良値を示した．単一 Chua 異方拡大（比較3）も，未訪問平均 $2.38\tau$・分散 $11.12\tau^2$・最大未訪問時間 $17.32\tau$・完全被覆 $40/40$ と効率面で提案手法を上回った（$p_{\mathrm{Holm}} \le 0.0092$）．方向拡散モデル（比較4，$\sigma_\theta = 1.5\ \mathrm{rad/\sqrt{\tau}}$）は未訪問平均 $3.15\tau$・分散 $17.43\tau^2$・最大未訪問時間 $21.78\tau$ であり，これら3指標について提案手法との間に有意差は検出されなかった（$p_{\mathrm{Holm}} \ge 0.30$；ただし有意差がないことは同等であることを示すものではない）．
+  \item 単一 R\"ossler 軌道（比較2）の死角と空間分散：比較2は右上隅のマス16が40試行すべてで未訪問となり（完全被覆 $0/40$，$\tau_{\max} = 36.80\tau$），マス間空間分散 $\sigma_{\mathrm{cell}}^2 = 16.64\tau^2$ へ悪化した．提案手法は $\sigma_{\mathrm{cell}}^2 = 3.71\tau^2$ と比較2より低い一方，比較1（$0.00\tau^2$）・比較4（$0.64\tau^2$）・比較3（$1.51\tau^2$）より大きく，$\gamma_{\mathrm{scale}} = 0.80$ に起因する中央4マスと四隅4マスの訪問頻度差が残っている（一覧は付録~\ref{app:params}参照）．
+  \item 重複率における優位と $\sigma_\theta$ 感度確認：協調機構を持たない非周期方式（比較2〜4）は重複率 $34.6\% \sim 43.3\%$ であるのに対し，提案手法は $9.5 \pm 2.3\%$ へ低減した（$p_{\mathrm{Holm}} \le 4.04 \times 10^{-10}$）．方向拡散モデルの $\sigma_\theta$ 感度分析（付録~\ref{app:params}の表~\ref{tab:rw_sweep}）でも重複率は全範囲で $32.1\% \sim 34.6\%$ に留まり，重複率の優位は $\sigma_\theta$ 選択に依存しない．予測されにくさの評価は\ref{sec:predictability}節で行う．
+\end{itemize}
+
+\section{同期方式別の比較と統計的検証}
+\sectionmark{同期方式の比較と統計検証}
+同一の4ステージ階層構造内でステージ独立同期の寄与を切り分けるため，40試行のランダム初期条件で「比較A（非同期 $K_{\mathrm{sync}}=0$）」および「比較B（通常の同相同期 $K_{\mathrm{sync}}=3$，全極性 $+1$）」と比較した．統計検定はすべて両側検定とし，平均値比較（$\mu_I, \tau_{\max}, O_{\mathrm{lap}}$）に独立 Welch の $t$ 検定，歪みのある $\sigma_I^2$ に Mann--Whitney の $U$ 検定を適用し，同一シードを用いた対応あり $t$ 検定および Wilcoxon 符号順位検定（$\sigma_I^2$）も併記した（いずれも表内全8検定に対する Holm 補正を適用）．ここで $p$ 値は帰無仮説（母集団に差がない）のもとで今回の観測値以上の差が生じる確率であり，$p < 0.05$ は統計的に有意な差とみなす目安である（差が偶然でないことの証明ではない）．また $95\%$ 信頼区間は反復標本抽出において構成される区間の $95\%$ が母平均を含む区間推定を表す．結果を表~\ref{tab:sync_ablation}，図~\ref{fig:idleness_eval}，図~\ref{fig:robustness}に示す（代表試行の軌跡比較は付録~\ref{app:figs}の図~\ref{fig:sync_cmp}参照）．
+
+\begin{table}[htb]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.0pt}
+  \caption{ランダム初期条件40試行（$4 \times 4$ マス・4台固定）における同期方式別の統計比較}
+  \label{tab:sync_ablation}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    同期方式（$n = 40$ 試行） & 未訪問平均 & 未訪問分散 & 最大未訪問 & 重複率 & 100\%被覆 \\
+                               & $\mu_I$ [$\tau$] & $\sigma_I^2$ [$\tau^2$] & $\tau_{\max}$ [$\tau$] & $O_{\mathrm{lap}}$ [\%] & （平均） \\
+    \midrule
+    提案（提案同期 $K=3$） & $2.93 \pm 0.52$ & $18.93 \pm 11.14$ & $22.08 \pm 6.26$ & $9.5 \pm 2.3$ & $38/40$ \\
+    \quad 95\%CI / 中央値 & $[2.76,3.09]$/$2.82$ & $[15.37,22.49]$/$15.67$ & $[20.08,24.08]$/$20.24$ & $[8.8,10.3]$/$9.5$ & （$99.4\%$） \\
+    \midrule
+    比較A（非同期 $K=0$） & $3.17 \pm 0.53$ & $20.45 \pm 8.30$ & $25.70 \pm 5.89$ & $41.8 \pm 8.0$ & $38/40$ \\
+    \quad 95\%CI / 中央値 & $[3.00,3.34]$/$3.11$ & $[17.79,23.10]$/$18.38$ & $[23.82,27.59]$/$24.51$ & $[39.3,44.4]$/$39.8$ & （$99.7\%$） \\
+    \quad 対非同期 $p$ 値（独立） & $0.0423$ & $p_U = 0.0950$ & $0.0093$ & $5.43 \times 10^{-28}$ & --- \\
+    \quad （Holm 補正後） & $(0.0847)$ & $(0.0950)$ & $(0.0280)$ & $(3.26 \times 10^{-27})$ & --- \\
+    \quad 対応あり $p_{\mathrm{Holm}}$ & $0.1483$ & $p_W = 0.3974$ & $0.0707$ & $5.08 \times 10^{-23}$ & --- \\
+    \midrule
+    比較B（同相同期 $K=3$） & $9.37 \pm 1.00$ & $75.39 \pm 16.02$ & $36.35 \pm 2.01$ & $100.0 \pm 0.0$ & $2/40$ \\
+    \quad 対同相 $p$ 値（独立） & $9.12 \times 10^{-42}$ & $p_U = 2.81 \times 10^{-14}$ & $4.68 \times 10^{-18}$ & $5.92 \times 10^{-64}$ & （$84.2\%$） \\
+    \quad （Holm 補正後） & $(6.38 \times 10^{-41})$ & $(1.13 \times 10^{-13})$ & $(2.34 \times 10^{-17})$ & $(4.74 \times 10^{-63})$ & --- \\
+    \quad 対応あり $p_{\mathrm{Holm}}$ & $3.79 \times 10^{-30}$ & $p_W = 7.28 \times 10^{-12}$ & $7.08 \times 10^{-16}$ & $4.74 \times 10^{-63}$ & --- \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{2pt}\raggedright\scriptsize
+  注：$\pm$ は $n = 40$ 試行の標本標準偏差（$\mathrm{ddof}=1$），$\mu_I$・$\tau_{\max}$ は正規化時間 $\tau$ 基準（$\tau = 1$ が Unity 物理時間 $2.5\ \mathrm{s}$ に相当）．評価時間内に未訪問マスがある場合，$\tau_{\max}$ は $T_{\mathrm{eval}} = 36.80$ で頭打ちになる．独立は Welch の $t$ 検定（$\sigma_I^2$ のみ Mann--Whitney の $U$ 検定），対応ありは同一シードの対応あり $t$ 検定（$\sigma_I^2$ のみ Wilcoxon 符号順位検定 $p_W$）の全8検定 Holm 補正後 $p$ 値．比較Aの平均速度は同期結合による減速がないため $1.14\ \mathrm{cell/\tau}$（提案は $1.06\ \mathrm{cell/\tau}$）である．
+\end{table}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.64\linewidth}{chua_idleness_evaluation.png}{bb=0 0 801.00 463.68}
+  \caption{同期方式別の40試行平均指標（未訪問平均・最大未訪問時間・重複率）および16マス別ヒートマップ}
+  \label{fig:idleness_eval}
+\end{figure}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.84\linewidth}{chua_initial_condition_robustness.png}{bb=0 0 1108.44 302.40}
+  \caption{ランダム初期条件40試行における同期方式別の各評価指標の分布比較}
+  \label{fig:robustness}
+\end{figure}
+
+ロボット間で互いに異なる初期状態から出発した場合，ステージ独立同期は4台間の相対配置を自律的に整え，重複率を非同期の $41.8 \pm 8.0\%$（$95\%$信頼区間 $[39.3, 44.4]\%$）から $9.5 \pm 2.3\%$（$95\%$信頼区間 $[8.8, 10.3]\%$）へ大きく低減した（独立 Welch $t = -24.67,\; p_{\mathrm{Holm}} = 3.26 \times 10^{-27}$，対応あり $t = -22.29,\; p_{\mathrm{Holm}} = 5.08 \times 10^{-23}$）．残る約 $9.5\%$ の重複は，上位ステージにおける2つの渦の切り替わりに伴って4台が担当する $2 \times 2$ ブロックを入れ替える際に一時的に中央付近ですれ違う現象が主な要因と考えられる．また最大未訪問時間は非同期の $25.70 \pm 5.89\tau$ から $22.08 \pm 6.26\tau$ へ減少したものの，独立 Welch 検定では Holm 補正後 $p_{\mathrm{Holm}} = 0.0280$（補正前 $p = 0.0093$）となる一方，同一シードの対応あり $t$ 検定では Holm 補正後 $p_{\mathrm{Holm}} = 0.0707$（補正前 $p = 0.0236$）と有意水準 $5\%$ 未満に達せず，検定手法により判定が分かれるため明確な短縮効果とは断定できない．未訪問平均（$3.17\tau \to 2.93\tau$，独立 $p_{\mathrm{Holm}} = 0.0847$，対応あり $p_{\mathrm{Holm}} = 0.1483$）および未訪問分散（中央値 $18.38\tau^2 \to 15.67\tau^2$，独立 $p_{U,\mathrm{Holm}} = 0.0950$，対応あり $p_{W,\mathrm{Holm}} = 0.3974$）も同様に $5\%$ 水準の有意差には至らなかった．通常の同相同期（比較B）では4台が完全に1本の軌道へ一致して重複率 $100.0\%$・完全被覆 $2/40$ 試行となり，独立・対応あり双方で全指標の顕著な悪化（$p_{\mathrm{Holm}} \le 7.28 \times 10^{-12}$）が確認された．
+
+なお比較A（非同期）の平均速度 $1.14\ \mathrm{cell/\tau}$ が提案手法（$1.06\ \mathrm{cell/\tau}$）より速いのは，提案手法の評価開始直後（400〜1,400歩）に Stage 4 を中心とする同期の過渡期間による減速（区間平均 $0.95\ \mathrm{cell/\tau}$）が残るためである（後半 3,200〜5,000歩では提案 $1.10\ \mathrm{cell/\tau}$ 対非同期 $1.13\ \mathrm{cell/\tau}$ と近接する）．この速度差の影響を確認するため，RK4 の積分刻み $\Delta\tau = 0.008$ および評価時間 $T_{\mathrm{eval}} = 36.80$ を一切変更せず，非同期側の微分方程式右辺に時間倍率 $0.9377$ を掛けて平均速度を $1.06\ \mathrm{cell/\tau}$ へ揃えた40試行の補助検証を実施した．その結果，速度を揃えた非同期は $\mu_I = 3.37 \pm 0.51\tau$（対提案手法 Welch $p = 2.20 \times 10^{-4}$），$\sigma_I^2 = 22.69 \pm 7.48\tau^2$（MWU $p_U = 5.84 \times 10^{-3}$），$\tau_{\max} = 27.25 \pm 5.26\tau$（$p = 1.48 \times 10^{-4}$），重複率 $42.2 \pm 7.2\%$（$p = 1.17 \times 10^{-30}$），完全被覆 $36/40$ 試行となり，表~\ref{tab:sync_ablation}における速度差は提案手法に有利に働いていたのではなく，むしろ非同期側に有利な条件であったことが確認された．
+
+\section{初期状態誤差を用いた予測されにくさの簡易評価}\label{sec:predictability}
+\sectionmark{予測されにくさの簡易評価}
+提案手法が周期巡回と比べてどの程度予測されにくいかを数値で確認するため，侵入者が方程式と現在状態をほぼ正確に把握している最悪ケースを想定した簡易評価を実施した．各方式を $1{,}500$ 歩（$12\tau$）実行して同期状態へ収束させた後，状態ベクトルへ大きさ $\varepsilon$（$\varepsilon = 0.01$ を本表，$\varepsilon = 0.0001$ を付録~\ref{app:params}の補助表）のランダムな単位方向誤差を加えたコピーを同じ方程式で時間発展させ，$h = 1, 2, \dots, 40\tau$（$1\tau = 2.5\ \mathrm{s}$）先の各時刻で本物とコピーが同じマスにいる割合（同一マス一致率 $[\%]$）を 300 試行（$\mathrm{seed} = 300 \sim 599$）$\times$ 4台で集計した．周期巡回は位相へ $\pm\varepsilon$（マス単位）の誤差を加え，方向拡散モデルは同一初期位置・角度から別乱数列で動かしたコピーとの一致率とした（$\varepsilon$ 無関係）．また試行 $i$ の本物と試行 $i+1$ のコピーの同時刻一致率を「当てずっぽうの水準」とし，一致率が「当てずっぽうの水準 $+ 5$ ポイント」以下となる最初の $h$（$1\tau$ 刻み）を「予測可能時間」と定義した．$\varepsilon = 0.01$ の結果を表~\ref{tab:pred_eps001}，一致率曲線を図~\ref{fig:pred_curves}に示す（$\varepsilon = 0.0001$ の補助表は付録~\ref{app:params}の表~\ref{tab:pred_eps0001}参照）．
+
+\begin{table}[htb]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.4pt}
+  \caption{初期状態誤差 $\varepsilon = 0.01$ における予測先時間 $h$ ごとの同一マス一致率と予測可能時間（300試行 $\times$ 4台）}
+  \label{tab:pred_eps001}
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    巡回方式（$\varepsilon = 0.01$） & $h=5\tau$ & $h=10\tau$ & $h=20\tau$ & $h=40\tau$ & 当てずっぽう & 予測可能時間 \\
+                                     & [\%] & [\%] & [\%] & [\%] & 水準 [\%] & [$\tau$] \\
+    \midrule
+    提案手法（同期 $K=3$）     & $89.3$ & $58.3$ & $21.2$ & $11.2$ & $8.0$  & $31$ \\
+    非同期（$K_{\mathrm{sync}}=0$） & $75.8$ & $35.3$ & $15.7$ & $9.4$  & $8.5$  & $23$ \\
+    単一 Chua（異方拡大）      & $91.9$ & $85.3$ & $56.8$ & $23.9$ & $8.6$  & $>40$ \\
+    周期巡回（$2\times 2$ループ） & $98.7$ & $99.0$ & $98.8$ & $99.3$ & $24.5$ & $>40$ \\
+    方向拡散（$\sigma_\theta=1.5$） & $7.5$  & $6.0$  & $6.6$  & $6.1$  & $6.2$  & $4$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.78\linewidth}{expD_predictability_curves.png}{bb=0 0 856.44 336.60}
+  \caption{初期状態誤差 $\varepsilon = 0.01$（左）および $\varepsilon = 0.0001$（右）における予測先時間 $h$ と同一マス一致率の推移（300試行 $\times$ 4台，点線は各方式の当てずっぽう水準）}
+  \label{fig:pred_curves}
+\end{figure}
+
+表~\ref{tab:pred_eps001}および図~\ref{fig:pred_curves}より，周期巡回は $h = 40\tau$ でも約 $99\%$ の一致率を維持するのに対し，提案手法はカオスの誤差拡大により $h = 20\tau$ で $21.2\%$，$h = 40\tau$ で $11.2\%$ へ低下し，予測可能時間は $31\tau$ であった．一方，確率的な方向拡散モデルは $4\tau$ で当てずっぽう水準へ達し，さらに非同期（$23\tau$，$h=10\tau$ で $35.3\%$）より提案手法（$31\tau$，$h=10\tau$ で $58.3\%$）の方が当てやすい結果となった（同期結合の平均状態 $\boldsymbol{S}_{L,\mathrm{ref}}$ により4台の独立な初期誤差が平均化され実効誤差が縮むためと考えられる）．なお本評価には，(1) 決定論的カオスであるため予測破綻までの時間であり $\varepsilon$ に強く依存する（$\varepsilon = 0.0001$ では全 Chua 系が $>40\tau$），(2) $\varepsilon = 0.01$ は \texttt{toio} の位置分解能（$1\ \mathrm{dot} \approx 0.011$ マス）と同程度の桁だが位置誤差ではなく状態誤差である，(3) 単一 Chua（異方拡大，時間倍率 $0.289$）は速度合わせのため時間を遅くしており予測可能時間が長めに出る，(4) 方程式未知や学習型予測器を用いる侵入者では結果が変わり得るため今後の課題とする，という制約がある．
+
+%% ===================================================================
+%% 第6章：Unity 物理シミュレータを用いた非ホロノミック4台ロボットの追従巡回評価
+%% ===================================================================
+\chapter{Unity 物理シミュレータを用いた非ホロノミック4台ロボットの追従巡回評価}\label{chap:eval_unity}
+\chaptermark{Unity物理シミュレーション評価}
+
+\section{Unity 物理シミュレーションの実装設計と実験条件}
+\sectionmark{Unity実装設計と実験条件}
+本章では，第~\ref{chap:kanayama}章の Kanayama 追従制御器と第~\ref{chap:proposed}章の提案手法を \texttt{toio SDK for Unity}（\texttt{MatType.toio\_collection\_front}）上へ統合し，非ホロノミック拘束・モータ飽和・機体間接触の下で4台ロボットの追従性能と巡回性能を実証評価する．
+
+\texttt{toio} 標準マットの光学センサー有効範囲 $[45, 455]^2\ \mathrm{dots}$ の内側に $25\ \mathrm{dots}$ の余白を残した中央 $360 \times 360\ \mathrm{dots}$ 領域（$[70, 430]^2$，実寸約 $49.05\ \mathrm{cm}$ 四方）を $4 \times 4$ グリッドに割り当てる（$1\ \text{マス} = 90\ \mathrm{dots} = 6.0\ \mathrm{unit}$，実寸約 $122.6\ \mathrm{mm}$）．グリッド座標 $(X_r, Y_r) \in [0, 4]^2$ とシミュレータ空間座標 $(x_r, y_r) \in [-12, +12]^2$ の変換は式~\eqref{eq:grid2uni}・式~\eqref{eq:uni2grid}で与える．
+\begin{subequations}\label{eq:grid_to_uni}
+\begin{align}
+  x_r(t) &= 6.0\bigl(X_r(t) - 2.0\bigr), & y_r(t) &= 6.0\bigl(Y_r(t) - 2.0\bigr) \label{eq:grid2uni} \\
+  X_{\mathrm{rob}}(t) &= 2.0 + \frac{x(t)}{6.0}, & Y_{\mathrm{rob}}(t) &= 2.0 + \frac{y(t)}{6.0} \label{eq:uni2grid}
+\end{align}
+\end{subequations}
+Unity の固定物理周期 $\Delta t_{\mathrm{phys}} = 0.02\ \mathrm{s}$（$50\ \mathrm{Hz}$）に対し時間倍率を $0.40$ とすると，1ステップが正規化時間 $\Delta\tau = 0.008$（物理時間 $2.5\ \mathrm{s}$ が $\tau = 1$）と1対1対応し，第~\ref{chap:eval_theory}章の Python 数値シミュレーション（総ステップ数 $5{,}000$ 歩，先頭 $400$ 歩の同期過渡期間を除いた後半 $4{,}600$ 歩：正規化時間 $T_{\mathrm{eval}} = 36.80$，物理時間 $92.0\ \mathrm{s}$）と一致する．Kanayama 制御ゲインは第~\ref{chap:kanayama}章の調整値（$k_x=0.5, k_y=0.1, k_\theta=0.5$）を用い，参照角速度の上限制限 $|\omega_r| \le 6.0\ \mathrm{rad/s}$ を設けるとともに，参照速度が小さい場合に除算が不安定にならないよう分母に下限値（$\max(\dot{x}_r^2 + \dot{y}_r^2, 10^{-4})$）を設定した．なお Unity 実装では低速域でも姿勢角の修正応答を保つため，式~\eqref{eq:kanayama_w}の角度項を $v_r$ に依存しない $k_\theta \sin e_\theta$ として組み込んだ（付録~\ref{app:code}のリスト~\ref{lst:unity_core}参照；文献\cite{ikeda2007}の安定性証明は $v_r$ を乗じる式~\eqref{eq:kanayama_w}に対する結果であるため，追従安定性は次節のシミュレーション実測で確認する）．
+
+第~\ref{chap:eval_theory}章と同じ Chua サンプル点集合からランダム初期条件40試行（$\mathrm{seed} = 100 \sim 139$）を生成し，ロボット初期位置は初期目標座標から $\pm 0.25$ マス以内，初期姿勢角は一様ランダムとして次の5条件を比較した：条件1（Unity C\# 上の理論軌道，$K_{\mathrm{sync}}=3.0$），条件2（Unity 同期＋Kanayama 制御・衝突無効），条件3（Unity 非同期 $K_{\mathrm{sync}}=0.0$＋Kanayama 制御・衝突無効），条件4（Unity Open Loop 駆動・フィードバックなし），条件5（条件2に \texttt{toio} 実寸コライダーを有効化）．
+
+\section{4台物理シミュレーションの定量評価結果}
+\sectionmark{4台物理シミュレーション結果}
+図~\ref{fig:unity_scenes}に代表試行（$\mathrm{seed} = 100$）の上面シーン比較，図~\ref{fig:unity_eval}に軌跡・誤差・指令波形および40試行分布，表~\ref{tab:unity_patrol_eval}に全5条件の40試行集計を示す（16マスヒートマップは付録~\ref{app:figs}の図~\ref{fig:unity_heatmap}参照）．条件1の未訪問平均 $3.02$ が第~\ref{chap:eval_theory}章の Python 評価値（$2.93$）とわずかに異なるのは，Unity 側が C\# 単精度浮動小数点（\texttt{float}）と C\# 乱数生成器で再計算したためである．
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.62\linewidth}{unity_4robots_scenes_cmp.png}{bb=0 0 672.12 311.76}
+  \caption{Unity 物理シミュレータ上の4台巡回シーン比較（$\mathrm{seed}=100$）．(a) 条件2（同期＋Kanayama）は $4 \times 4$ 領域内へ追従し，(b) 条件4（Open Loop）は領域外へ逸脱する．}
+  \label{fig:unity_scenes}
+\end{figure}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.54\linewidth}{unity_nonholonomic_patrol_eval.png}{bb=0 0 1188.00 835.20}
+  \caption{Unity 4台非ホロノミック物理シミュレーションの総合評価結果（40試行，$\mathrm{seed}=100 \sim 139$）．(a) 代表試行軌跡，(b) 追従誤差とモータ指令，(c) 条件間の $\mu_I, \tau_{\max}, O_{\mathrm{lap}}$ 分布比較．}
+  \label{fig:unity_eval}
+\end{figure}
+
+\begin{table}[htb]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{1.8pt}
+  \caption{Unity 物理シミュレータにおける4台非ホロノミックロボットの定量評価結果（40試行，平均 $\pm$ 不偏標準偏差，未訪問時間は正規化時間 $\tau$ 表示；物理時間は $\times 2.5\ \mathrm{s}$）}
+  \label{tab:unity_patrol_eval}
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    評価条件（Unity 4台） & 追従 RMSE & 未訪問平均 & 未訪問分散 & 最大未訪問 & 重複率 & 被覆率 \\
+                          & [mm]      & $\mu_I$ [$\tau$] & $\sigma_I^2$ [$\tau^2$] & $\tau_{\max}$ [$\tau$] & $O_{\mathrm{lap}}$ [\%] & [\%] (完全) \\
+    \midrule
+    条件1：理論軌道（C\#）  & $0.00 \pm 0.00$ & $3.02 \pm 0.65$ & $21.30 \pm 13.72$ & $22.85 \pm 7.72$ & $9.50 \pm 2.53$ & $99.1$ (37/40) \\
+    条件2：同期＋Kanayama   & $23.61 \pm 2.79$ & $3.04 \pm 0.65$ & $20.98 \pm 13.59$ & $22.66 \pm 7.19$ & $10.51 \pm 2.69$ & $99.2$ (37/40) \\
+    条件3：非同期＋Kanayama & $23.88 \pm 2.38$ & $3.24 \pm 0.51$ & $21.08 \pm 8.25$ & $25.86 \pm 5.82$ & $42.12 \pm 8.12$ & $99.7$ (38/40) \\
+    条件4：Open Loop        & $323.63 \pm 25.54$ & $9.87 \pm 2.23$ & $101.11 \pm 22.36$ & $36.75 \pm 0.33$ & $37.02 \pm 33.97$ & $75.0$ (1/40) \\
+    条件5：同期＋物理接触   & $54.78 \pm 14.06$ & $3.58 \pm 0.84$ & $26.38 \pm 15.01$ & $25.42 \pm 6.95$ & $24.61 \pm 10.27$ & $98.9$ (36/40) \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{2pt}\raggedright\scriptsize
+  注：モータ飽和率は全5条件で $0.00\%$（$\mathrm{seed}=100$ の条件2指令範囲は $[-41, 62]$）．評価時間内に未訪問マスがある場合，$\tau_{\max}$ は $T_{\mathrm{eval}} = 36.80$（物理時間 $92.0\ \mathrm{s}$）で頭打ちになる．物理時間換算の $(\mu_I, \tau_{\max})$ は条件1 $(7.55, 57.13)\ \mathrm{s}$，条件2 $(7.60, 56.65)\ \mathrm{s}$，条件3 $(8.09, 64.66)\ \mathrm{s}$，条件4 $(24.68, 91.87)\ \mathrm{s}$，条件5 $(8.95, 63.54)\ \mathrm{s}$．条件4の領域外逸脱率は $75.99\%$（マット外 $74.20\%$）．最小機体間距離（車軸中心間）は条件2で $6.72 \pm 6.40\ \mathrm{mm}$（最小 $0.68\ \mathrm{mm}$），条件5で $24.72 \pm 1.26\ \mathrm{mm}$（接触回数 $110.6 \pm 39.0$ 回，中央値 $115.0$ 回；\texttt{Cube} コライダー中心の後方オフセット $-3.78\ \mathrm{mm}$ により前面端までの距離が $12.06\ \mathrm{mm}$ のため，正面接触時は約 $24.1\ \mathrm{mm}$ となる）．
+\end{table}
+
+\section{非ホロノミック拘束および機体間接触の影響に関する考察}
+\sectionmark{非ホロノミック拘束と接触の考察}
+表~\ref{tab:unity_patrol_eval}および両側 Welch の $t$ 検定・Mann--Whitney の $U$ 検定（4指標の Holm 補正適用）の結果から，以下の4点が明らかになった．
+\begin{enumerate}
+  \item Kanayama 制御適用時の理論軌道との比較（条件1対条件2）：時間倍率 $0.40$ と第~\ref{chap:kanayama}章ゲインにより，条件2はモータ飽和率 $0.00\%$（$\mathrm{seed}=100$ で指令範囲 $[-41, 62]$）・追従 RMSE $23.61 \pm 2.79\ \mathrm{mm}$（$0.192\ \text{マス}$，最大誤差 $98.75 \pm 14.06\ \mathrm{mm}$）で追従した．$\mu_I, \sigma_I^2, \tau_{\max}$ については条件1と条件2の間に有意差は検出されなかった（ただし有意差がないことは両者が同等であることを示すものではない）．一方，重複率 $O_{\mathrm{lap}}$ は $9.50 \pm 2.53\%$ から $10.51 \pm 2.69\%$ へ平均 $+1.01$ ポイント増加した（独立 Welch 検定では $t = -1.73,\; p = 0.0869,\; p_{\mathrm{Holm}} = 0.3475$ で有意差なしである一方，同一シード対応あり $t$ 検定では $t = -3.01,\; p = 0.0045,\; p_{\mathrm{Holm}} = 0.0181$ と小幅ながら一貫した増加が検出された）．また衝突判定を無効化しているため，機体間最小距離は平均 $6.72 \pm 6.40\ \mathrm{mm}$（最小 $0.68\ \mathrm{mm}$）まで接近した．
+  \item 非ホロノミック物理下での同期結合の寄与（条件2対条件3）：実機準拠の物理運動学の下でも，同期結合は重複率を $42.12 \pm 8.12\%$ から $10.51 \pm 2.69\%$ へ大きく低減した（Welch $t = -23.37,\; p_{\mathrm{Holm}} = 4.49 \times 10^{-27}$，MWU $p_{U,\mathrm{Holm}} = 5.73 \times 10^{-14}$）．一方，最大未訪問時間 $\tau_{\max}$ は $25.86 \to 22.66$ と減少傾向を示したものの Welch の $t$ 検定では Holm 補正後 $p_{\mathrm{Holm}} = 0.0945$（補正前 $p = 0.0315$，MWU では $p_{U,\mathrm{Holm}} = 0.0407$）にとどまり，$\mu_I$（$p_{\mathrm{Holm}} = 0.2684$）および $\sigma_I^2$（$p_{\mathrm{Holm}} = 0.9694$）には有意差が認められなかった．これは第~\ref{chap:eval_theory}章の理論軌道評価と同じ傾向であり，非ホロノミック物理下でも提案同期の主効果は重複抑制にあることが裏付けられた．
+  \item フィードバック制御の不可欠性（条件2対条件4）：Open Loop 駆動では初期姿勢角誤差と応答遅延が累積し，評価時間の $75.99\%$ で $4 \times 4$ 領域外へ逸脱した（RMSE $323.63 \pm 25.54\ \mathrm{mm}$，被覆率 $75.0\%$・完全被覆 $1/40$ 試行）．条件2に対し全4指標で顕著に悪化しており（$p_{\mathrm{Holm}} \le 1.57 \times 10^{-5}$），閉ループ追従制御が必須である．
+  \item 機体間接触による性能劣化と実環境課題（条件5）：実寸コライダーを有効にすると，$2 \times 2$ ブロック交代時の接近に伴う接触（平均 $110.6 \pm 39.0$ 回，最小機体間距離 $24.72 \pm 1.26\ \mathrm{mm}$）と押し合いが発生した．領域被覆率は $98.9\%$（$36/40$ 試行）を維持したものの，追従 RMSE は $54.78 \pm 14.06\ \mathrm{mm}$ へ悪化し，$\mu_I = 3.58 \pm 0.84$・$O_{\mathrm{lap}} = 24.61 \pm 10.27\%$ と条件2から明確に劣化した．したがって実機群へ展開するには，提案軌道追従の外側へ局所衝突回避機構を組み込む必要がある．
+\end{enumerate}
+
+%% ===================================================================
+%% 第7章：結論と今後の課題
+%% ===================================================================
+\chapter{結論と今後の課題}\label{chap:conclusion}
+
+\section{本研究のまとめ}
+本研究では，複数台の自律移動ロボットによる領域巡回における「効率・重複・予測されにくさのトレードオフ」の中で，軌道の生成に乱数を使わずにロボット間重複を抑える非周期軌道を目指し，単体追従制御の確認，階層的同期軌道の理論構成，Python 数値シミュレーションによる多角的評価，および \texttt{toio SDK for Unity} による4台物理シミュレーション評価を実施した．得られた知見は次の4点に整理される．
+\begin{enumerate}
+  \item 単体カオス軌道追従の確認（第~\ref{chap:kanayama}章，Unity 単体実験）：差動二輪ロボット（\texttt{toio} モデル）による単一 R\"ossler 軌道追従において，Kanayama 制御（Mode C，$k_x = 0.5$ へ調整）がオープンループ（Mode A，最終 RMSE $7.305$）の逸脱を防ぎ，Mode B より最終 RMSE が $0.951$ から $0.773$（最大誤差 $2.811$）へ減少した．ただし両者はゲインと $\omega_r$ の有無が異なるため，改善要因の切り分けは今後の課題である．
+  \item 階層的 $90^\circ$ 回転 Chua ステージ独立同期の構成と極性構造の解明（第~\ref{chap:proposed}章，理論構成）：奇対称な Chua 回路の逆位相同期，$90^\circ$ 回転と $2^\ell$ 倍拡大，2進ビット極性割り当て，およびステージ独立同期を組み合わせた軌道生成則を定式化した．一方で $R = N = 4$ では現行極性（式~\eqref{eq:init_cx}・式~\eqref{eq:init_cy}）により $p_{0,r}=p_{1,r}$・$p_{2,r}=p_{3,r}$ となって点対称ペアが形成され，評価時間の $73.65\%$ で対角2つの $2 \times 2$ ブロックのみを占有する構造的性質を明らかにした．
+  \item 理論軌道の比較・統計検証および予測評価（第~\ref{chap:eval_theory}章，Python 数値シミュレーション）：$4 \times 4$ マス・4台の40試行比較では，効率面で周期巡回（$\mu_I = 1.03\tau$，$O_{\mathrm{lap}} = 0.0\%$）および単一 Chua 異方拡大（$\mu_I = 2.38\tau$）が提案手法を上回り，方向拡散モデル（$\sigma_\theta = 1.5$）とは効率3指標で有意差が検出されなかった．提案手法は領域全体を巡回する非周期方式の中で重複率を $9.5 \pm 2.3\%$ へ低減した（非同期 $41.8\%$ に対し Holm 補正後 $p_{\mathrm{Holm}} = 3.26 \times 10^{-27}$）．また初期状態誤差 $\varepsilon = 0.01$ による300試行の簡易評価では，周期巡回が $40\tau$ 先も約 $99\%$ の一致率を維持するのに対し提案手法は $31\tau$ で当てずっぽう水準（$8.0\%$）付近へ低下した一方，非同期（$23\tau$）や方向拡散（$4\tau$）よりは当てやすい結果となった．
+  \item Unity 4台非ホロノミック物理シミュレーション評価（第~\ref{chap:eval_unity}章，40試行実測）：\texttt{toio} マット上の空間・時間スケーリング（$1\ \text{マス} = 90\ \mathrm{dots}$，物理周期 $0.02\ \mathrm{s}$・時間倍率 $0.40$）のもとで，Kanayama 制御がモータ飽和率 $0.00\%$・追従 RMSE $23.61\ \mathrm{mm}$ で追従し，$\mu_I, \sigma_I^2, \tau_{\max}$ は理論軌道との間に有意差が検出されなかったこと，および同期結合により重複率を非同期の $42.12\%$ から $10.51\%$ へ低減できること（$p_{\mathrm{Holm}} = 4.49 \times 10^{-27}$）を確認した．一方，実寸コライダーを有効化した条件5では平均 $110.6$ 回の接触により追従 RMSE が $54.78\ \mathrm{mm}$・重複率が $24.61\%$ へ劣化し，実機展開には局所衝突回避の併用が必要であることも確認された．
+\end{enumerate}
+
+\section{本研究の限界と今後の課題}
+本研究の限界と，成果を一般化・実環境展開するための今後の課題として次の6点が挙げられる．
+\begin{enumerate}
+  \item 予測評価の簡易性と多様な侵入者モデルでの検証：\ref{sec:predictability}節の予測されにくさ評価は，侵入者が方程式とほぼ正確な状態を知る前提での簡易な誤差拡大評価にとどまるため，今後は方程式未知の環境や学習型予測器（$k$ 次マルコフモデル等）を用いた評価への拡張が必要である．
+  \item 点対称構造の帰結と極性割り当ての拡張：現行の極性割り当て（式~\eqref{eq:init_cx}・式~\eqref{eq:init_cy}）では $R = N = 4$ で $p_{0,r}=p_{1,r},\; p_{2,r}=p_{3,r}$ となる構造的帰結として領域中心まわりの点対称ペア（点対称からのずれ $0.001$ マス）および対角2ブロック占有（$73.65\%$）が生じる．1台の観測から他台の位置が推測され得る制約を含め，4ブロック分散や一般台数・領域向けの極性設計指針を整理する必要がある．
+  \item 通信前提（全ロボット間の状態共有）の制約と固定領域分割との未比較：式~\eqref{eq:stage_sref}の基準状態 $\boldsymbol{S}_{L,\mathrm{ref}}$ は全ロボットの状態平均であり，全台が状態を共有できる通信環境を前提としている．近傍ロボットのみと局所結合する分散通信構成での同期性能は未検証である．また，通信を用いずに各ロボットへ固定領域を割り当てて巡回する方式との比較は行っていない．
+  \item 評価時間の短さと領域サイズ・台数の拡張検証：本研究の評価区間は $T_{\mathrm{eval}} = 36.80\tau$（物理時間 $92.0\ \mathrm{s}$）と比較的短く，最も遅い上位ステージ（Stage 4，$\omega_3 = 0.455$）による $2 \times 2$ ブロックの入れ替わりが少数回にとどまる．今後は長時間評価に加え，$8 \times 8$ グリッドや障害物環境への拡張検証が必要である．
+  \item $2 \times 2$ ブロック交代時の動的衝突回避と接近距離の詳細解析：第~\ref{chap:eval_unity}章の条件5で平均 $110.6$ 回の接触と追従 RMSE 劣化（$23.61 \to 54.78\ \mathrm{mm}$）が実測されたことから，ブロック交代時の接近を防ぐ局所的な減速・迂回ルールを Kanayama 制御の外側へ組み込むことが課題である．あわせて，衝突無効の条件2においても機体間最小距離（平均 $6.72 \pm 6.40\ \mathrm{mm}$）の発生タイミングと分布を詳しく調べ，接近局面を特定する必要がある．
+  \item 中央部と外周四隅の未訪問時間差の平準化および \texttt{toio} 実機実証：$\gamma_{\mathrm{scale}} = 0.80$ に伴う四隅の訪問頻度低下（$\sigma_{\mathrm{cell}}^2 = 3.71\tau^2$）を抑える境界付近の写像補正と，局所衝突回避を組み込んだ \texttt{toio} 実機群での長時間巡回実証が今後の目標である．
+\end{enumerate}
+
+%% ================= 謝辞 =================
+\begin{acknowledgments}
+本研究の遂行および本卒業論文の執筆にあたり，終始温かいご指導と的確なご助言を賜りました指導教員の吉田晃基先生に深く感謝申し上げます．また，これまでの学生生活および研究活動を精神面・生活面の双方から支えてくれた家族に深く感謝いたします．
+\end{acknowledgments}
+
+%% ================= 参考文献 =================
+\begin{thebibliography}{9}
+  \bibitem{nakamura1997} 中村仁彦，関口暁宣：『カオティック移動ロボット』，日本ロボット学会誌，Vol.~15, No.~6, pp.~918--926 (1997)，\url{https://www.jstage.jst.go.jp/article/jrsj1983/15/6/15_6_918/_pdf}．
+  \bibitem{fujii2020} 藤井尚史：『結合位相振動子のダイナミクスを利用した自律移動ロボット群の協調制御』，大阪府立大学 工学研究科 修士論文 (2020)．
+  \bibitem{matsuo2003} 松尾孝美，末光治雄，中野和司：『カオス暗号通信における非線形復号器の設計』，電気学会論文誌C，Vol.~123, No.~9, pp.~1587--1596 (2003)，\url{https://www.jstage.jst.go.jp/article/ieejeiss/123/9/123_9_1587/_pdf}．
+  \bibitem{ikeda2007} 池田毅，見浪護：『移動マニピュレータの誘導制御法の提案と評価』，日本ロボット学会誌，Vol.~25, No.~2, pp.~259--266 (2007)，\url{https://www.jstage.jst.go.jp/article/jrsj1983/25/2/25_2_259/_pdf}．
+  \bibitem{kodaka1997} 小高和也，井上高宏，塚野匡子：『集積化Chua形連続時間カオス回路の構成と解析』，電気学会論文誌A，Vol.~117, No.~6, pp.~651--652 (1997)，\url{https://www.jstage.jst.go.jp/article/ieejfms1990/117/6/117_6_651/_pdf}．
+\end{thebibliography}
+
+%% ================= 付録（30ページ制限の対象外） =================
+\appendix
+
+\chapter{提案手法のコアシミュレーション実装}\label{app:code}
+\chaptermark{提案手法のコア実装}
+
+第~\ref{chap:proposed}章および第~\ref{chap:eval_theory}章の40試行統一評価で実際に用いた，Chua アトラクタ上から抽出したサンプル点集合の生成（極性に依存しないランダム初期条件の抽出），階層ステージ構成，2進ビット極性割り当て，およびステージ独立同期（RK4 積分）の Python コア実装（\texttt{recompute\_ch5\_unified.py} および \texttt{chua\_hierarchical\_rotation\_sim.py} 抜粋）をリスト~\ref{lst:chua_core}に示す．また，第~\ref{chap:eval_unity}章の Unity 4台非ホロノミック物理シミュレーションで用いた C\# コア実装（ステージ独立同期 RK4 積分および Kanayama 追従制御器，\texttt{appendix\_unity\_core.cs}）をリスト~\ref{lst:unity_core}に示す．コンパイル互換性のためコード内コメントは英数字で記述している．
+
+\begin{lstlisting}[language=Python,caption={階層的90°回転 Chua ステージ独立同期シミュレーション（コア関数抜粋）},label={lst:chua_core}]
+import numpy as np
+
+def chua_deriv(s, alpha=15.6, beta=28.0, m0=-1.143, m1=-0.714):
+    # Odd-symmetric double-scroll Chua dynamics f(-s) = -f(s)
+    x, y, z = s
+    g = m1 * x + 0.5 * (m0 - m1) * (np.abs(x + 1.0) - np.abs(x - 1.0))
+    return np.array([alpha * (y - x - g), x - y + z, -beta * y])
+
+def build_chua_pool(pool_steps=60000, discard=2000, dt=0.008):
+    # Finite sample set on the Chua attractor for random IC indexing
+    s = np.array([0.7, 0.0, 0.0], dtype=float)
+    pts = np.zeros((pool_steps, 3), dtype=float)
+    for t in range(pool_steps + discard):
+        k1 = chua_deriv(s)
+        k2 = chua_deriv(s + 0.5 * dt * k1)
+        k3 = chua_deriv(s + 0.5 * dt * k2)
+        k4 = chua_deriv(s + dt * k3)
+        s = s + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+        if t >= discard:
+            pts[t - discard] = s
+    return pts
+
+def build_stages_for_grid(N, M):
+    n_x = int(np.ceil(np.log2(max(1, N))))
+    n_y = int(np.ceil(np.log2(max(1, M))))
+    stages, cur_w, cur_h = [], 1, 1
+    for lev in range(max(n_x, n_y)):
+        scale = float(2 ** lev)
+        if lev < n_x:
+            cur_w *= 2
+            stages.append({'axis': 'X', 'bit_level': lev, 'scale': scale,
+                           'speed': 1.0 / (1.30 ** len(stages))})
+        if lev < n_y:
+            cur_h *= 2
+            stages.append({'axis': 'Y', 'bit_level': lev, 'scale': scale,
+                           'speed': 1.0 / (1.30 ** len(stages))})
+    return stages, cur_w, cur_h
+
+def assign_robot_polarities(stages, num_robots, N, M):
+    polarities = np.ones((len(stages), num_robots))
+    for r in range(num_robots):
+        cx = r % max(1, N)
+        cy = (r + (r // max(1, N))) % max(1, M)
+        for L, stg in enumerate(stages):
+            lev = stg['bit_level']
+            bit = (cx >> lev) & 1 if stg['axis'] == 'X' else (cy >> lev) & 1
+            polarities[L, r] = 1.0 if bit == 1 else -1.0
+    return polarities
+
+def simulate_hierarchical_chua_sync(
+    chua_pool, N=4, M=4, num_robots=4, K_sync=3.0,
+    dt=0.008, steps=5000, seed=100, scale_gain=0.80
+):
+    rng = np.random.default_rng(seed)
+    stages, vW, vH = build_stages_for_grid(N, M)
+    num_stages = len(stages)
+    polarities = assign_robot_polarities(stages, num_robots, vW, vH)
+
+    # Polarity-independent uniform index selection from finite sample set
+    idx = rng.integers(0, len(chua_pool), size=(num_stages, num_robots))
+    S = chua_pool[idx].copy()
+
+    traj_X = np.zeros((steps, num_robots))
+    traj_Y = np.zeros((steps, num_robots))
+
+    def step_stage(S_L, pol_L, speed_scale):
+        F = np.array([chua_deriv(S_L[r]) for r in range(num_robots)])
+        S_ref = np.mean(pol_L[:, None] * S_L, axis=0)
+        Sync = K_sync * (pol_L[:, None] * S_ref[None, :] - S_L)
+        return speed_scale * (F + Sync)
+
+    for t in range(steps):
+        raw_X = np.full(num_robots, vW / 2.0)
+        raw_Y = np.full(num_robots, vH / 2.0)
+        for L, stg in enumerate(stages):
+            u = (S[L, :, 0] / 3.0) * scale_gain
+            v = (S[L, :, 1] * 0.55) * scale_gain
+            sc, vw = stg['scale'], 1.0 / (1.5 ** L)
+            if stg['axis'] == 'X':
+                raw_X += sc * u
+                raw_Y += sc * v * vw
+            else:
+                raw_X += -sc * v * vw
+                raw_Y += sc * u
+        traj_X[t] = np.clip(raw_X * (N / float(vW)), 0.01, N - 0.01)
+        traj_Y[t] = np.clip(raw_Y * (M / float(vH)), 0.01, M - 0.01)
+
+        for L, stg in enumerate(stages):
+            pol_L, spd = polarities[L], stg['speed']
+            k1 = step_stage(S[L], pol_L, spd)
+            k2 = step_stage(S[L] + 0.5 * dt * k1, pol_L, spd)
+            k3 = step_stage(S[L] + 0.5 * dt * k2, pol_L, spd)
+            k4 = step_stage(S[L] + dt * k3, pol_L, spd)
+            S[L] += (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+    return traj_X, traj_Y
+\end{lstlisting}
+
+\begin{lstlisting}[language={[Sharp]C},basicstyle=\ttfamily\scriptsize,caption={Unity 4台非ホロノミック追従巡回シミュレーション（C\# コア実装抜粋）},label={lst:unity_core}]
+// Core Unity C# Implementation: 4-Stage Hierarchical 90-deg Rotated Chua
+// Stage-Independent Synchronization (RK4) and Kanayama Tracking Controller
+// Target platform: toio SDK for Unity (MatType.toio_collection_front)
+using UnityEngine;
+using toio;
+
+public class HierarchicalChuaCore : MonoBehaviour
+{
+    // Physical constants of toio Core Cube (Mat.cs / CubeSimulator.cs)
+    private const float DotPerM = 411f / 0.560f;
+    private const float VDotOverU = 4.3f * Mathf.PI * 0.0125f / 60f * DotPerM;
+    private const float TireWidthDot = 0.0266f * DotPerM;
+    private const float UnifiedMatScale = 15.0f; // 15 dots = 1 simulator unit
+    private const float CellUnits = 6.0f;        // 1 cell = 90 dots = 6 units
+
+    // Chua circuit and 4-stage hierarchical patrol parameters
+    private const float Alpha = 15.6f, Beta = 28.0f;
+    private const float M0 = -1.143f, M1 = -0.714f;
+    private const float ScaleGain = 0.80f, BaseTimeScale = 0.40f;
+    private const float FixedDt = 0.02f; // 50 Hz; dt_chua = 0.02 * 0.40 = 0.008
+    public float couplingK = 3.0f;
+    public float gainKx = 0.5f, gainKy = 0.1f, gainKtheta = 0.5f;
+
+    private static readonly int[] Axis = { 0, 1, 0, 1 };      // 0: X, 1: Y
+    private static readonly int[] BitLvl = { 0, 0, 1, 1 };
+    private static readonly float[] Scale = { 1f, 1f, 2f, 2f };
+    private static readonly float[] Speed = { 1f, 0.769231f, 0.591716f, 0.455166f };
+    private static readonly float[] VWeight = { 1f, 0.666667f, 0.444444f, 0.296296f };
+
+    private readonly float[,] polarity = new float[4, 4];
+    private readonly Vector3[,] state = new Vector3[4, 4];
+    private readonly Vector3[,] k1 = new Vector3[4, 4], k2 = new Vector3[4, 4];
+    private readonly Vector3[,] k3 = new Vector3[4, 4], k4 = new Vector3[4, 4];
+    private readonly Vector3[,] tmp = new Vector3[4, 4], dNext = new Vector3[4, 4];
+
+    public void InitPolarity()
+    {
+        for (int r = 0; r < 4; r++)
+        {
+            int cx = r % 4, cy = (r + (r / 4)) % 4;
+            for (int L = 0; L < 4; L++)
+            {
+                int bit = (Axis[L] == 0) ? ((cx >> BitLvl[L]) & 1)
+                                         : ((cy >> BitLvl[L]) & 1);
+                polarity[L, r] = (bit == 1) ? 1.0f : -1.0f;
+            }
+        }
+    }
+
+    private static Vector3 ChuaDeriv(Vector3 s)
+    {
+        float g = M1 * s.x + 0.5f * (M0 - M1)
+                * (Mathf.Abs(s.x + 1f) - Mathf.Abs(s.x - 1f));
+        return new Vector3(Alpha * (s.y - s.x - g), s.x - s.y + s.z, -Beta * s.y);
+    }
+
+    private void StageIndependentDeriv(Vector3[,] st, Vector3[,] dout)
+    {
+        for (int L = 0; L < 4; L++)
+        {
+            Vector3 sRef = Vector3.zero;
+            for (int r = 0; r < 4; r++) sRef += polarity[L, r] * st[L, r];
+            sRef *= 0.25f; // Stage-independent mean-field reference
+            for (int r = 0; r < 4; r++)
+            {
+                Vector3 f = ChuaDeriv(st[L, r]);
+                Vector3 sync = couplingK * (polarity[L, r] * sRef - st[L, r]);
+                dout[L, r] = Speed[L] * (f + sync);
+            }
+        }
+    }
+
+    public void StepRK4()
+    {
+        float h = FixedDt * BaseTimeScale; // dt_chua = 0.008
+        StageIndependentDeriv(state, k1);
+        for (int L = 0; L < 4; L++)
+            for (int r = 0; r < 4; r++) tmp[L, r] = state[L, r] + 0.5f * h * k1[L, r];
+        StageIndependentDeriv(tmp, k2);
+        for (int L = 0; L < 4; L++)
+            for (int r = 0; r < 4; r++) tmp[L, r] = state[L, r] + 0.5f * h * k2[L, r];
+        StageIndependentDeriv(tmp, k3);
+        for (int L = 0; L < 4; L++)
+            for (int r = 0; r < 4; r++) tmp[L, r] = state[L, r] + h * k3[L, r];
+        StageIndependentDeriv(tmp, k4);
+        for (int L = 0; L < 4; L++)
+            for (int r = 0; r < 4; r++)
+                state[L, r] += (h / 6f) * (k1[L, r] + 2f * k2[L, r]
+                             + 2f * k3[L, r] + k4[L, r]);
+    }
+
+    private void StateToSimRef(Vector3[,] st, Vector3[,] dNorm, int r,
+        out float xRef, out float yRef, out float vx, out float vy)
+    {
+        float rx = 2f, ry = 2f, drx = 0f, dry = 0f;
+        for (int L = 0; L < 4; L++)
+        {
+            float u = (st[L, r].x / 3f) * ScaleGain;
+            float v = (st[L, r].y * 0.55f) * ScaleGain;
+            float du = (dNorm[L, r].x / 3f) * ScaleGain;
+            float dv = (dNorm[L, r].y * 0.55f) * ScaleGain;
+            if (Axis[L] == 0) {
+                rx += Scale[L] * u;           ry += Scale[L] * v * VWeight[L];
+                drx += Scale[L] * du;         dry += Scale[L] * dv * VWeight[L];
+            } else {
+                rx += -Scale[L] * v * VWeight[L]; ry += Scale[L] * u;
+                drx += -Scale[L] * dv * VWeight[L]; dry += Scale[L] * du;
+            }
+        }
+        float gx = Mathf.Clamp(rx, 0.01f, 3.99f), gy = Mathf.Clamp(ry, 0.01f, 3.99f);
+        xRef = CellUnits * (gx - 2f); yRef = CellUnits * (gy - 2f);
+        float vs = CellUnits * BaseTimeScale;
+        vx = (rx > 0.01f && rx < 3.99f) ? drx * vs : 0f;
+        vy = (ry > 0.01f && ry < 3.99f) ? dry * vs : 0f;
+    }
+
+    public void ApplyKanayamaControl(Cube cube, int r)
+    {
+        StageIndependentDeriv(state, dNext);
+        StateToSimRef(state, dNext, r, out float xRef, out float yRef,
+                      out float dxRef, out float dyRef);
+        StateToSimRef(state, k1, r, out _, out _, out float vxPrev, out float vyPrev);
+        float ddxRef = (dxRef - vxPrev) / FixedDt, ddyRef = (dyRef - vyPrev) / FixedDt;
+
+        // Convert toio mat coordinates to right-handed simulator frame
+        float xRob = (cube.x - 250f) / UnifiedMatScale;
+        float yRob = -(cube.y - 250f) / UnifiedMatScale;
+        float th = Mathf.Repeat(-cube.angle * Mathf.Deg2Rad + Mathf.PI, 2f * Mathf.PI)
+                 - Mathf.PI;
+
+        // Kanayama tracking law with low-speed floor and omega_ref limit
+        float ex = Mathf.Cos(th) * (xRef - xRob) + Mathf.Sin(th) * (yRef - yRob);
+        float ey = -Mathf.Sin(th) * (xRef - xRob) + Mathf.Cos(th) * (yRef - yRob);
+        float v2 = dxRef * dxRef + dyRef * dyRef, vRef = Mathf.Sqrt(v2);
+        float thRef = (vRef > 1e-3f) ? Mathf.Atan2(dyRef, dxRef) : th;
+        float eTh = Mathf.Repeat(thRef - th + Mathf.PI, 2f * Mathf.PI) - Mathf.PI;
+        float wRef = Mathf.Clamp((dxRef * ddyRef - dyRef * ddxRef)
+                                 / Mathf.Max(v2, 1e-4f), -6f, 6f);
+        float vCmd = vRef * Mathf.Cos(eTh) + gainKx * ex;
+        float wCmd = wRef + gainKy * vRef * ey + gainKtheta * Mathf.Sin(eTh);
+
+        // Convert (vCmd, wCmd) to left/right toio motor commands in [-115, 115]
+        float uFwd = (vCmd * UnifiedMatScale) / VDotOverU;
+        float uRot = -wCmd * TireWidthDot / (2f * VDotOverU);
+        int uL = Mathf.Clamp(Mathf.RoundToInt(uFwd + uRot), -115, 115);
+        int uR = Mathf.Clamp(Mathf.RoundToInt(uFwd - uRot), -115, 115);
+        cube.Move(uL, uR, 100);
+    }
+}
+\end{lstlisting}
+
+\chapter{実験パラメータ一覧と補足数値データ}\label{app:params}
+\chaptermark{パラメータと補足データ}
+
+本論文の主要パラメータ設定を表~\ref{tab:sim_params}に，第~\ref{chap:eval_theory}章の比較4（方向拡散モデル）に対する $\sigma_\theta$ 感度分析の結果を表~\ref{tab:rw_sweep}にまとめる．また，各方式の16マス時間平均未訪問時間から求めたマス間空間分散 $\sigma_{\mathrm{cell}}^2$ は，提案手法 $3.71\tau^2$，周期巡回 $0.00\tau^2$，単一 R\"ossler $16.64\tau^2$，単一 Chua 異方拡大 $1.51\tau^2$，方向拡散モデル（$\sigma_\theta=1.5$）$0.64\tau^2$，非同期 $4.40\tau^2$，同相同期 $8.12\tau^2$ であった．
+
+\begin{table}[htb]
+  \centering
+  \small
+  \setlength{\tabcolsep}{3.0pt}
+  \caption{本論文の数値実験および Unity 物理シミュレーションの主要パラメータ一覧}
+  \label{tab:sim_params}
+  \begin{tabular}{lll}
+    \toprule
+    項目 & 記号・設定値 & 物理的・数学的役割 \\
+    \midrule
+    Chua 回路パラメータ & $\alpha = 15.6,\; \beta = 28.0$ & $x$ 方向の遷移速度比・共振周波数比 \\
+    Chua 区分線形傾き & $m_0 = -1.143,\; m_1 = -0.714$ & 負性抵抗の傾き（平衡点 $x_{\mathrm{eq}} = \pm 1.5$） \\
+    R\"ossler パラメータ & $a = 0.2,\; b = 0.2,\; c = 5.7$ & 発散・定数項・折り畳み閾値 \\
+    評価領域・台数 & $4 \times 4$（16マス），$R = 4$ 台固定 & 比較・統計評価の固定条件 \\
+    積分刻み・評価区間 & $\Delta\tau = 0.008$，$5{,}000$ 歩 & 過渡期間400歩除外後 $T_{\mathrm{eval}} = 36.80$ 評価 \\
+    振幅縮小・$y$ 成分減衰 & $\gamma_{\mathrm{scale}} = 0.80$，$w_L = 1.5^{-L}$ & 外周壁接触回避・上位 $y$ 変位抑制 \\
+    ステージ速度・結合 & $\omega_L = 1.30^{-L}$，$K_{\mathrm{sync}} = 3.0$ & 各ステージの速度比・ステージ内同期 \\
+    \texttt{toio} 物理定数 & $W_{\mathrm{tire}} = 19.52\ \mathrm{dots}$，$c_u = 2.066$ & トレッド幅 $26.6\ \mathrm{mm}$・速度換算 \\
+    モータ制限・空間スケール & $u_{L,R} \in [-115, 115]$，$S_{\mathrm{mat}} = 15.0$ & モータ出力上限・空間スケール \\
+    Kanayama 制御ゲイン & $k_x = 0.5,\; k_y = 0.1,\; k_\theta = 0.5$ & 単一 R\"ossler 追従時の設定値 \\
+    Unity グリッド写像 & $1\ \text{マス} = 90\ \mathrm{dots} = 6.0\ \mathrm{unit}$ & マット中央 $[70, 430]^2$ 領域 \\
+    Unity 周期・時間倍率 & $\Delta t_{\mathrm{phys}} = 0.02\ \mathrm{s}$，倍率 $0.40$ & 1歩が正規化時間 $\Delta\tau = 0.008$ に対応 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htb]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3.0pt}
+    \caption{方向拡散モデル（比較4）における角度拡散係数 $\sigma_\theta$ の感度分析（40試行，速度 $1.06\ \mathrm{cell/\tau}$）}
+  \label{tab:rw_sweep}
+  \begin{tabular}{rrrrrr}
+    \toprule
+    $\sigma_\theta\ [\mathrm{rad/\sqrt{\tau}}]$ & 未訪問平均 $\mu_I$ [$\tau$] & 未訪問分散 $\sigma_I^2$ [$\tau^2$] & 最大未訪問 $\tau_{\max}$ [$\tau$] & 重複率 [\%] & 被覆率 [\%] (完全) \\
+    \midrule
+    $0.5$ & $2.49 \pm 0.25$ & $10.09 \pm 4.22$ & $18.30 \pm 5.03$ & $33.1 \pm 8.1$ & $99.8$ (39/40) \\
+    $1.0$ & $2.59 \pm 0.34$ & $10.38 \pm 3.56$ & $18.11 \pm 3.56$ & $32.8 \pm 8.3$ & $100.0$ (40/40) \\
+    $1.5$ & $3.15 \pm 0.58$ & $17.43 \pm 10.16$ & $21.78 \pm 5.54$ & $34.6 \pm 8.0$ & $99.8$ (39/40) \\
+    $2.0$ & $3.54 \pm 0.83$ & $23.34 \pm 12.51$ & $25.46 \pm 6.69$ & $32.1 \pm 10.2$ & $99.7$ (38/40) \\
+    $3.0$ & $5.05 \pm 0.99$ & $45.61 \pm 16.69$ & $32.02 \pm 4.75$ & $34.1 \pm 10.7$ & $97.0$ (28/40) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htb]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.4pt}
+  \caption{補助表：初期状態誤差 $\varepsilon = 0.0001$ における同一マス一致率と予測可能時間（300試行 $\times$ 4台）}
+  \label{tab:pred_eps0001}
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    巡回方式（$\varepsilon = 0.0001$） & $h=5\tau$ & $h=10\tau$ & $h=20\tau$ & $h=40\tau$ & 当てずっぽう & 予測可能時間 \\
+                                       & [\%] & [\%] & [\%] & [\%] & 水準 [\%] & [$\tau$] \\
+    \midrule
+    提案手法（同期 $K=3$）     & $100.0$ & $98.0$ & $68.8$ & $20.3$ & $8.2$  & $>40$ \\
+    非同期（$K_{\mathrm{sync}}=0$） & $99.2$  & $92.2$ & $54.9$ & $16.1$ & $8.5$  & $>40$ \\
+    単一 Chua（異方拡大）      & $100.0$ & $99.6$ & $97.7$ & $81.3$ & $8.3$  & $>40$ \\
+    周期巡回（$2\times 2$ループ） & $100.0$ & $100.0$ & $100.0$ & $100.0$ & $24.5$ & $>40$ \\
+    方向拡散（$\sigma_\theta=1.5$） & $7.5$   & $6.0$  & $6.6$  & $6.1$  & $6.2$  & $4$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\chapter{補足図表}\label{app:figs}
+\chaptermark{補足図表}
+
+本文から参照した補足図として，4種類のカオス同期軌道に対する2台ロボットの追従結果（図~\ref{fig:chaos_robot_tracking_sync}），$4 \times 4$ グリッド上の協調巡回スナップショット（図~\ref{fig:chua_snapshots}），振幅縮小係数 $\gamma_{\mathrm{scale}}$ による外周壁接触率の比較（図~\ref{fig:chua_scaling}），各ステージにおける同期誤差の時間推移（図~\ref{fig:sync_err_conv}），同期方式別の代表試行における軌跡・滞在マス推移（図~\ref{fig:sync_cmp}），および第~\ref{chap:eval_unity}章の Unity 4台物理シミュレーションにおける全16マス平均未訪問時間ヒートマップ（図~\ref{fig:unity_heatmap}）を示す．
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.72\linewidth}{chaos_robot_tracking_sync.png}{bb=0 0 842.43 1111.09}
+  \caption{4種類の結合カオス同期軌道（Thomas，R\"ossler，Lorenz，Halvorsen）に対する2台の移動ロボットの軌道追従結果}
+  \label{fig:chaos_robot_tracking_sync}
+\end{figure}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.84\linewidth}{chua_time_snapshots.png}{bb=0 0 969.52 554.83}
+  \caption{$4 \times 4$ グリッド上における4台協調巡回の時系列スナップショット}
+  \label{fig:chua_snapshots}
+\end{figure}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.82\linewidth}{chua_scaling_comparison.png}{bb=0 0 741.54 384.93}
+  \caption{振幅縮小係数（$\gamma_{\mathrm{scale}} = 1.00$ と $0.80$）による外周壁接触率の低減効果}
+  \label{fig:chua_scaling}
+\end{figure}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.86\linewidth}{chua_sync_error_convergence.png}{bb=0 0 532.80 244.80}
+  \caption{提案手法の各ステージにおける同期誤差 $\|\,p_{L,r}\boldsymbol{s}_{L,r} - \boldsymbol{S}_{L,\mathrm{ref}}\,\|$ の時間推移（ランダム初期条件5試行平均，$K_{\mathrm{sync}}=3.0$）}
+  \label{fig:sync_err_conv}
+\end{figure}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.88\linewidth}{chua_sync_comparison_independent_vs_combined.png}{bb=0 0 943.20 540.00}
+  \caption{同期方式別（提案同期，比較A：非同期，比較B：同相同期）の代表軌跡および滞在マス推移（$\mathrm{seed}=100$）}
+  \label{fig:sync_cmp}
+\end{figure}
+
+\begin{figure}[htb]
+  \centering
+  \figimg{0.96\linewidth}{unity_nonholonomic_idleness_heatmap.png}{bb=0 0 1332.00 316.80}
+  \caption{Unity 4台物理シミュレーション5条件における全16マス平均未訪問時間ヒートマップ（40試行平均，各マス上段：正規化時間 $\tau$，下段括弧内：物理時間 [s]）}
+  \label{fig:unity_heatmap}
+\end{figure}
+
+\end{document}
